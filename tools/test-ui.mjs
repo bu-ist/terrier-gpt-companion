@@ -63,6 +63,21 @@ for (const [file, selectors] of [
     }
   }
 }
+// Small uppercase headings: the kicker in the panel, h2 on the options page (which loads the panel's tokens).
+{
+  const set = tokens(read('sidepanel/sidepanel.css'));
+  for (const [file, selector] of [['sidepanel/sidepanel.css', '.kicker'], ['options/options.css', '.options h2']]) {
+    const css = read(file);
+    const at = css.indexOf(`${selector} {`);
+    const rule = at >= 0 ? css.slice(at, css.indexOf('}', at)) : '';
+    for (const mode of ['light', 'dark']) {
+      const color = resolve(rule, set[mode]);
+      const ratio = color && set[mode]['--bg'] ? contrast(color, set[mode]['--bg']) : 0;
+      check(`${file}: ${selector} is at least 4.5:1 in ${mode} mode (${ratio.toFixed(2)}:1)`, ratio >= 4.5);
+    }
+  }
+  check('dark-mode headings keep the soft scarlet', resolve('color: var(--heading-accent)', set.dark)?.toLowerCase() === '#f24a4f');
+}
 const optionsJs = read('options/options.js');
 check('options status sets a tone, so its errors use the readable error colour', /status\.dataset\.tone\s*=/.test(optionsJs));
 
@@ -120,6 +135,130 @@ check('Prod and Test are radios in their radiogroup', /id="instance-prod"[^>]*ro
 check('Prod and Test say which is checked, not pressed', /aria-checked=/.test(segment) && !/aria-pressed/.test(segment));
 check('the panel toggles aria-checked on Prod and Test', /el\.prod\.setAttribute\('aria-checked'/.test(panel) && /el\.test\.setAttribute\('aria-checked'/.test(panel));
 check('the checked instance is styled by aria-checked', /\.segment button\[aria-checked="true"\]/.test(sidepanelCss) && !/\.segment button\[[^\]]*aria-pressed/.test(sidepanelCss));
+check('only the checked instance radio is in the tab order at load',
+  /id="instance-prod"[^>]*tabindex="0"/.test(segment) && /id="instance-test"[^>]*tabindex="-1"/.test(segment));
+{
+  // Run the panel's own applyInstance and arrow-key handler against two fake radios.
+  const fnBody = (src, name) => {
+    const start = src.search(new RegExp(`(async )?function ${name}\\(`));
+    if (start < 0) return '';
+    const open = src.indexOf('{', src.indexOf(')', start));
+    let depth = 0;
+    for (let i = open; i < src.length; i += 1) {
+      if (src[i] === '{') depth += 1;
+      else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+    }
+    return '';
+  };
+  let focused = null;
+  const radio = (instance) => {
+    const attrs = {};
+    const node = {
+      dataset: { instance }, tabIndex: 0, title: '',
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] ?? null,
+      focus: () => { focused = node; },
+      click: () => { applyInstance(instance); },
+    };
+    return node;
+  };
+  const el = { prod: radio('prod'), test: radio('test'), testPill: { hidden: true } };
+  const INSTANCES = { prod: { origin: 'p' }, test: { origin: 't' } };
+  let currentInstance = 'prod';
+  let applyInstance = () => {};
+  let onInstanceKey = () => {};
+  const src = `${fnBody(panel, 'applyInstance')}\n${fnBody(panel, 'onInstanceKey')}\nreturn [applyInstance, onInstanceKey];`;
+  try {
+    [applyInstance, onInstanceKey] = new Function('el', 'INSTANCES', 'currentInstance', src)(el, INSTANCES, currentInstance);
+  } catch {}
+  const key = (target, k) => {
+    let prevented = false;
+    onInstanceKey({ key: k, currentTarget: target, target, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  applyInstance('prod');
+  check('the checked radio is tabbable and the other is not (roving tabindex)', el.prod.tabIndex === 0 && el.test.tabIndex === -1);
+  const handled = key(el.prod, 'ArrowRight');
+  check('ArrowRight on Prod moves focus to Test and checks it',
+    handled && focused === el.test && el.test.getAttribute('aria-checked') === 'true' && el.test.tabIndex === 0 && el.prod.tabIndex === -1);
+  key(el.test, 'ArrowRight');
+  check('ArrowRight on the last radio wraps to the first', focused === el.prod && el.prod.getAttribute('aria-checked') === 'true');
+  key(el.prod, 'ArrowLeft');
+  check('ArrowLeft moves back (wrapping)', focused === el.test && el.test.getAttribute('aria-checked') === 'true');
+  key(el.test, 'ArrowUp');
+  check('ArrowUp moves to the previous radio', focused === el.prod && el.prod.getAttribute('aria-checked') === 'true');
+  key(el.prod, 'ArrowDown');
+  check('ArrowDown moves to the next radio', focused === el.test && el.test.getAttribute('aria-checked') === 'true');
+  check('other keys are left alone', !key(el.test, 'a') && focused === el.test);
+  check('the arrow handler is wired to both radios', /el\.prod\.addEventListener\('keydown', onInstanceKey\)/.test(panel) && /el\.test\.addEventListener\('keydown', onInstanceKey\)/.test(panel));
+}
+// ----------------------------------------------------- answer bar: Send to…
+{
+  const foot = html.slice(html.indexOf('id="answer-foot"'), html.indexOf('</section>', html.indexOf('id="answer-foot"')));
+  const roundButtons = (foot.match(/<button[^>]*class="[^"]*\bround\b/g) || []).length;
+  check('the answer bar has Post, Copy, Continue, and one Send to… button (three round buttons)', /id="post-journal"[^>]*btn-primary/.test(foot) && roundButtons === 3);
+  check('Send to… is a menu button', /id="send-to"[^>]*aria-haspopup="menu"/.test(foot) && /id="send-to"[^>]*aria-expanded="false"/.test(foot) && /id="send-to"[^>]*aria-controls="send-to-menu"/.test(foot));
+  check('its menu holds Send to Menu and Send to Recipes as menu items, keeping their ids',
+    /id="send-to-menu"[^>]*role="menu"/.test(foot) && /id="send-menu"[^>]*role="menuitem"/.test(foot) && /id="send-recipes"[^>]*role="menuitem"/.test(foot));
+  check('the menu starts hidden', /id="send-to-menu"[^>]*hidden/.test(foot));
+  check('the menu animates with the shared motion tokens and stops for reduced motion',
+    /\.send-to-menu \{[^}]*animation: rise var\(--(snap|morph)\)/.test(sidepanelCss) && /prefers-reduced-motion: reduce[\s\S]{0,300}\.send-to-menu[^{]*\{ animation: none/.test(sidepanelCss));
+  check('the panel wires the trigger and the menu', /el\.sendTo\.addEventListener\('click'/.test(panel) && /el\.sendTo\.addEventListener\('keydown', onSendToKey\)/.test(panel) && /el\.sendToMenu\.addEventListener\('keydown', onSendMenuKey\)/.test(panel));
+
+  // Run the panel's own menu functions against fake elements.
+  const fnBody = (src, name) => {
+    const start = src.search(new RegExp(`(async )?function ${name}\\(`));
+    if (start < 0) return '';
+    const open = src.indexOf('{', src.indexOf(')', start));
+    let depth = 0;
+    for (let i = open; i < src.length; i += 1) {
+      if (src[i] === '{') depth += 1;
+      else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+    }
+    return '';
+  };
+  let focused = null;
+  const node = (extra = {}) => {
+    const attrs = {};
+    const n = { hidden: false, disabled: false, setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: (k) => attrs[k] ?? null, focus: () => { focused = n; }, ...extra };
+    return n;
+  };
+  const el = { sendTo: node(), sendToMenu: node({ hidden: true }), sendMenu: node(), sendRecipes: node() };
+  const names = ['sendItems', 'showSendTo', 'onSendToKey', 'onSendMenuKey'];
+  let fns = {};
+  try {
+    fns = new Function('el', `${names.map((n) => fnBody(panel, n)).join('\n')}\nreturn { ${names.join(', ')} };`)(el);
+  } catch {}
+  const key = (fn, target, k) => {
+    let prevented = false;
+    let stopped = false;
+    fns[fn]?.({ key: k, target, currentTarget: target, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } });
+    return { prevented, stopped };
+  };
+  fns.showSendTo?.(true);
+  check('opening the menu (click, Enter, or Space on the button) shows it, sets aria-expanded, and focuses the first item',
+    el.sendToMenu.hidden === false && el.sendTo.getAttribute('aria-expanded') === 'true' && focused === el.sendMenu);
+  key('onSendMenuKey', el.sendMenu, 'ArrowDown');
+  check('ArrowDown moves to the next item', focused === el.sendRecipes);
+  key('onSendMenuKey', el.sendRecipes, 'ArrowDown');
+  check('ArrowDown on the last item wraps to the first', focused === el.sendMenu);
+  key('onSendMenuKey', el.sendMenu, 'ArrowUp');
+  check('ArrowUp wraps to the last item', focused === el.sendRecipes);
+  key('onSendMenuKey', el.sendRecipes, 'Home');
+  check('Home goes to the first item', focused === el.sendMenu);
+  key('onSendMenuKey', el.sendMenu, 'End');
+  check('End goes to the last item', focused === el.sendRecipes);
+  const esc = key('onSendMenuKey', el.sendRecipes, 'Escape');
+  check('Escape closes the menu and returns focus to the button',
+    el.sendToMenu.hidden === true && el.sendTo.getAttribute('aria-expanded') === 'false' && focused === el.sendTo && esc.stopped);
+  key('onSendToKey', el.sendTo, 'ArrowDown');
+  check('ArrowDown on the button opens the menu on the first item', el.sendToMenu.hidden === false && focused === el.sendMenu);
+  fns.showSendTo?.(false);
+  key('onSendToKey', el.sendTo, 'ArrowUp');
+  check('ArrowUp on the button opens the menu on the last item', el.sendToMenu.hidden === false && focused === el.sendRecipes);
+  key('onSendMenuKey', el.sendRecipes, 'Tab');
+  check('Tab closes the menu and lets focus move on', el.sendToMenu.hidden === true && el.sendTo.getAttribute('aria-expanded') === 'false');
+}
 check('sidepanel (and options, which shares it) shows focus on buttons and inputs', /button:focus-visible/.test(sidepanelCss) && /input:focus-visible/.test(sidepanelCss));
 check('the options page loads the shared stylesheet', read('options/options.html').includes('../sidepanel/sidepanel.css'));
 check('the popup shows focus on buttons and links', /button:focus-visible/.test(popupCss) && /a:focus-visible/.test(popupCss));

@@ -97,6 +97,8 @@ const chrome = {
     getLastFocused: async () => ({ id: FOCUSED }),
     update: async () => {},
     onRemoved: on('windowsRemoved'),
+    onFocusChanged: on('windowsFocus'),
+    WINDOW_ID_NONE: -1,
   },
   tabs: {
     onUpdated: on('tabsUpdated'), onActivated: on('tabsActivated'), onRemoved: on('tabsRemoved'),
@@ -250,6 +252,17 @@ await opensNow('the capture-page shortcut', () => listeners.commands[0]('capture
 await opensNow('the send-capture shortcut', () => listeners.commands[0]('send-capture', tabs[2]));
 check('a shortcut-queued ask still names its window', session.data.pendingAsk?.windowId === 2);
 check('a queued ask carries when it was queued', Number.isFinite(session.data.pendingAsk?.at));
+// The omnibox event carries no tab: the worker opens in the last focused window it knows.
+await opensNow('the omnibox keyword', () => listeners.omniEntered[0]('What is this page?'));
+check('the omnibox opens the panel in the focused window', calls.opened.at(-1)?.windowId === FOCUSED);
+for (const fn of listeners.windowsFocus || []) fn(1);
+await opensNow('the omnibox keyword after focusing window 1', () => listeners.omniEntered[0]('And this one?'));
+check('the omnibox follows the window focus moved to', calls.opened.at(-1)?.windowId === 1);
+check('and its queued ask names that window', session.data.pendingAsk?.windowId === 1);
+for (const fn of listeners.windowsFocus || []) fn(chrome.windows.WINDOW_ID_NONE);
+await opensNow('the omnibox keyword after Chrome lost focus', () => listeners.omniEntered[0]('Still there?'));
+check('losing focus to another app keeps the last window', calls.opened.at(-1)?.windowId === 1);
+for (const fn of listeners.windowsFocus || []) fn(FOCUSED);
 
 calls.scripts.length = 0;
 calls.openFails = '`sidePanel.open()` may only be called in response to a user gesture.';

@@ -22,7 +22,7 @@ const load = (rel) => import(pathToFileURL(join(ROOT, rel)).href);
 const { makeCapture, compose, totalChars, SOURCE } = await load('lib/prompt.js');
 const { parseAgentId, chatURL, promptURL, mergeDiscoveredAgents } = await load('lib/agents.js');
 const { describe } = await load('lib/messages.js');
-const { journalForAction, plainNote, postRequest, choosePostResult, splitNote, toPlainText, postingInstruction, NOTE_OPEN, NOTE_CLOSE } = await load('lib/journal.js');
+const { journalForAction, postRequest, choosePostResult, splitNote, toPlainText, postingInstruction, NOTE_OPEN, NOTE_CLOSE } = await load('lib/journal.js');
 const { INSTANCES, DEFAULTS } = await load('lib/config.js');
 
 let failures = 0;
@@ -143,9 +143,9 @@ check('work note posts internally', notePost?.field === 'work_notes' && notePost
 check('triage is not a journal post', journalForAction('triage') === null);
 check('summarize is not a journal post', journalForAction('summarize') === null);
 
-check('plain note trims', plainNote('  hello  ') === 'hello');
-check('plain note unwraps one fence', plainNote('```text\nhello\n```') === 'hello');
-check('a fence inside a note is not taken as a wrapper', plainNote('See ```code``` below') === 'See code below');
+check('plain note trims', splitNote('  hello  ').note === 'hello');
+check('plain note unwraps one fence', splitNote('```text\nhello\n```').note === 'hello');
+check('a fence inside a note is not taken as a wrapper', splitNote('See ```code``` below').note === 'See code below');
 
 // Only the note is posted. What TerrierGPT says to the analyst stays in the panel.
 const chatty = [
@@ -170,7 +170,6 @@ check('an unmarked draft drops its title line and separators', !split.note.inclu
 check('an unmarked draft posts plain text, not Markdown', !split.note.includes('**') && split.note.startsWith('Device: LAB-PC-0001'));
 check('the lead-in and sign-off stay for the analyst', split.aside.includes('stays in CTS') && split.aside.includes('Ready to paste'));
 check('the panel is told it had to guess', split.source === 'cleaned');
-check('plainNote is the posted note', plainNote(chatty) === split.note);
 
 const marked = splitNote(`Sure.\n${NOTE_OPEN}\nHi Pat,\n\nThe **printer** is back online.\n\nThanks,\nAlex\n${NOTE_CLOSE}\nI kept it short. Want it more formal?`);
 check('marked notes post only what is between the markers', marked.note === 'Hi Pat,\n\nThe printer is back online.\n\nThanks,\nAlex' && marked.source === 'markers');
@@ -192,7 +191,7 @@ check('a reply question says the client reads it', postingInstruction(journalFor
 check('triage gets no posting format', postingInstruction(journalForAction('triage')) === '');
 
 const panelSource = readFileSync(join(ROOT, 'sidepanel/sidepanel.js'), 'utf8');
-check('the panel posts the note draft, not the whole answer', panelSource.includes('postRequest({ field: spec.field, text: noteDraft') && !panelSource.includes('text: answerRaw, expectNumber'));
+check('the panel posts the note draft, not the whole answer', panelSource.includes('postRequest({ field: spec.field, text: answer.note') && !panelSource.includes('text: answerRaw, expectNumber'));
 
 /** The source of one top-level function in the panel, braces matched. */
 function fnBody(src, name) {
@@ -212,7 +211,44 @@ check('a post remembers the page it was clicked on, not whatever the panel shows
   && postFn.indexOf('const postURL') < postFn.indexOf('await'));
 const handoffFn = fnBody(panelSource, 'sendHandoff');
 check('Send to CTS Recipes labels the answer with the asked ticket and URL',
-  Boolean(handoffFn) && /title: answerTicket/.test(handoffFn) && /url: answerURL/.test(handoffFn));
+  Boolean(handoffFn) && /title: answer\.ticket/.test(handoffFn) && /url: answer\.url/.test(handoffFn));
+
+// 7. One answer object: its phases move only along the allowed transitions.
+const { ANSWER_PHASES, ANSWER_TRANSITIONS, emptyAnswer, canMove, moveAnswer, isAsking, restoredAnswer } = await load('lib/answer.js');
+const allowed = {
+  idle: ['asking'],
+  asking: ['streaming', 'answered', 'error'],
+  streaming: ['answered', 'error'],
+  answered: ['asking', 'posting'],
+  error: ['asking'],
+  posting: ['posted', 'answered', 'asking'],
+  posted: ['asking'],
+};
+check('the answer has exactly the seven phases', JSON.stringify(ANSWER_PHASES) === JSON.stringify(Object.keys(allowed)));
+check('the allowed transitions are exactly these', JSON.stringify(ANSWER_TRANSITIONS) === JSON.stringify(allowed));
+for (const from of Object.keys(allowed)) {
+  for (const to of Object.keys(allowed)) {
+    if (allowed[from].includes(to)) continue;
+    check(`an answer cannot move ${from} -> ${to}`, !canMove(from, to) && moveAnswer({ ...emptyAnswer(), phase: from }, to) === null);
+  }
+}
+check('a post never starts while asking or streaming', !canMove('asking', 'posting') && !canMove('streaming', 'posting') && !canMove('idle', 'posting') && !canMove('error', 'posting'));
+check('posted only follows posting', Object.keys(allowed).filter((f) => canMove(f, 'posted')).join() === 'posting');
+const fresh = emptyAnswer();
+check('a new answer is idle with no ticket, url, or note', fresh.phase === 'idle' && !fresh.url && !fresh.ticket && !fresh.note && fresh.armed === false);
+const askingA = moveAnswer(fresh, 'asking', { askId: 'a1', url: 'https://x.example/t' });
+check('starting an ask keeps its id and url and does not mutate the old answer', askingA.phase === 'asking' && askingA.askId === 'a1' && askingA.url === 'https://x.example/t' && fresh.phase === 'idle');
+check('asking and streaming count as asking', isAsking(askingA) && isAsking({ phase: 'streaming' }) && !isAsking({ phase: 'answered' }));
+const armedA = { ...moveAnswer(askingA, 'answered', { ticket: 'INC001', actionId: 'work-note' }), armed: true };
+const postingA = moveAnswer(armedA, 'posting');
+check('an armed answer can post, keeping its url and ticket, and is disarmed', postingA.phase === 'posting' && postingA.url === askingA.url && postingA.ticket === 'INC001' && postingA.armed === false);
+check('a saved answer is not restored over a running ask', restoredAnswer(askingA, { text: 'x' }, 'u') === null);
+check('a saved posted answer restores as posted', restoredAnswer(fresh, { text: 'x', posted: true, ticketNumber: 'INC2', actionId: 'reply' }, 'u').phase === 'posted');
+
+const panelPhases = panelSource.slice(0, panelSource.indexOf('// --------------------------------------------------------------------- render'));
+check('the panel keeps no loose answer flags', !/^let (asking|stopped|posting|postArmed|postArmedAt|answerPosted|answerTicket|answerURL|answerActionId|noteDraft)\b/m.test(panelPhases));
+check('the panel holds one answer object', /^let answer = emptyAnswer\(\);/m.test(panelSource));
+check('a post starts only from answered', /answer\.phase !== 'answered'/.test(fnBody(panelSource, 'postCurrentAnswer')));
 
 const ready = postRequest({ field: 'comments', text: 'Thanks, this is fixed.', expectNumber: 'INC001' });
 check('post request keeps the note and the ticket', ready.ok && ready.text === 'Thanks, this is fixed.' && ready.expectNumber === 'INC001');

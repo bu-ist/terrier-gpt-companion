@@ -749,11 +749,34 @@ chrome.omnibox?.onInputChanged.addListener((text, suggest) => {
   suggest([]);
 });
 
+/**
+ * The omnibox event carries no tab, and a tab lookup before `sidePanel.open`
+ * can lose the gesture. So the worker keeps the last focused normal window
+ * and opens there synchronously.
+ */
+let lastFocusedWindowId = null;
+if (HAS_SIDE_PANEL && chrome.windows?.onFocusChanged) {
+  chrome.windows.onFocusChanged.addListener((windowId) => {
+    // Focus leaving Chrome (NONE) keeps the window the user was last in.
+    if (windowId === chrome.windows.WINDOW_ID_NONE || !Number.isInteger(windowId)) return;
+    lastFocusedWindowId = windowId;
+  }, { windowTypes: ['normal'] });
+  chrome.windows.getLastFocused({ windowTypes: ['normal'] })
+    .then((win) => {
+      if (lastFocusedWindowId === null && Number.isInteger(win?.id)) lastFocusedWindowId = win.id;
+    })
+    .catch(() => {});
+}
+
 chrome.omnibox?.onInputEntered.addListener(async (text) => {
   const instruction = text.trim();
   if (!instruction) return;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  await queueAsk(tab, instruction, { label: 'Ask' });
+  const windowId = lastFocusedWindowId;
+  const known = HAS_SIDE_PANEL && Number.isInteger(windowId);
+  // Open first, inside the gesture; the lookup and the queue come after.
+  const early = known ? startOpenPanel({ windowId }) : undefined;
+  const [tab] = await chrome.tabs.query(known ? { active: true, windowId } : { active: true, currentWindow: true });
+  await queueAsk(tab, instruction, { label: 'Ask' }, early);
 });
 
 function escapeXml(value) {

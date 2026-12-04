@@ -25,7 +25,7 @@ body.options {
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--scarlet-soft);
+  color: var(--heading-accent);
 }
 
 .options .row {

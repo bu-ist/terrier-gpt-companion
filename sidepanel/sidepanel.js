@@ -13,6 +13,7 @@ import { actionsFor, primaryAction, usesCatalog } from '../lib/actions.js';
 import { journalForAction, postRequest, postingInstruction, splitNote, NOTE_OPEN, NOTE_CLOSE } from '../lib/journal.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { askTracker, newAskId, forAsk, isUsableReply } from '../lib/ask-wait.js';
+import { emptyAnswer, moveAnswer, isAsking, restoredAnswer } from '../lib/answer.js';
 
 const SELECTION_ID = 'auto-selection';
 /** Safari docks this page inside the tab (content/dock.js) instead of a side panel. */
@@ -116,6 +117,8 @@ const el = {
   post: document.getElementById('post-journal'),
   copy: document.getElementById('copy-response'),
   openTab: document.getElementById('open-tab-response'),
+  sendTo: document.getElementById('send-to'),
+  sendToMenu: document.getElementById('send-to-menu'),
   sendMenu: document.getElementById('send-menu'),
   sendRecipes: document.getElementById('send-recipes'),
   form: document.getElementById('ask-form'),
@@ -131,21 +134,17 @@ let catalogState = 'fallback';
 let currentOrigin = null;
 let shownURL = '';
 let answerRaw = '';
-/** The note as it will be posted: split from the answer, then whatever the analyst edited. */
-let noteDraft = '';
 let noteSource = '';
-let answerActionId = '';
-let answerTicket = '';
-/** The page the shown answer was asked about. */
-let answerURL = '';
-let answerPosted = false;
-let postArmed = false;
-let postArmedAt = 0;
-let posting = false;
-let asking = false;
+/**
+ * The shown answer's lifecycle: phase, the ask, the page (url) and ticket it
+ * was asked about, its action, and the note as it will be posted (split from
+ * the answer, then whatever the analyst edited). Phases move only through
+ * `moveTo`; see lib/answer.js for the allowed transitions.
+ */
+let answer = emptyAnswer();
 let picking = false;
 let handing = false;
-let stopped = false;
+/** The running ask: `{ id, tracker, stopped }`. */
 let currentAsk = null;
 let refreshSeq = 0;
 let refreshTimer = null;
@@ -159,12 +158,30 @@ const STICK_PX = 40;
 let streamFrame = 0;
 let streamText = '';
 
+/** Moves the answer to its next phase; an impossible move is refused and logged. */
+function moveTo(phase, patch) {
+  const next = moveAnswer(answer, phase, patch);
+  if (!next) {
+    console.warn(`[TerrierGPT] answer cannot move ${answer.phase} -> ${phase}`);
+    return false;
+  }
+  answer = next;
+  return true;
+}
+
+/** Replaces the answer (restore or clear). Refused while an ask runs. */
+function replaceAnswer(next) {
+  if (!next || isAsking(answer)) return false;
+  answer = next;
+  return true;
+}
+
 function queueStream(text) {
   streamText = text;
   if (streamFrame) return;
   streamFrame = requestAnimationFrame(() => {
     streamFrame = 0;
-    if (asking) showAnswer(streamText, { streaming: true });
+    if (isAsking(answer)) showAnswer(streamText, { streaming: true });
   });
 }
 
@@ -173,7 +190,7 @@ function flushStream(render = true) {
   if (!streamFrame) return;
   cancelAnimationFrame(streamFrame);
   streamFrame = 0;
-  if (render && asking) showAnswer(streamText, { streaming: true });
+  if (render && isAsking(answer)) showAnswer(streamText, { streaming: true });
 }
 
 function say(message, tone = 'info') {
@@ -267,16 +284,18 @@ function renderActions() {
       ? 'pill pill-primary'
       : `pill glass tint-${ACTION_TINTS[tint++ % ACTION_TINTS.length]}`;
     button.textContent = action.label;
-    button.disabled = asking || !ready;
+    button.disabled = isAsking(answer) || !ready;
     button.addEventListener('click', () => {
       showMenu(false);
       void runAsk(action.prompt, { followUp: false, label: action.label, actionId: action.id });
     });
     el.actions.append(button);
   }
+  const asking = isAsking(answer);
   el.send.disabled = asking;
   el.pick.disabled = asking || handing;
   el.clipboard.disabled = asking;
+  el.sendTo.disabled = handing;
   el.sendMenu.disabled = handing;
   el.sendRecipes.disabled = handing;
 }
@@ -406,27 +425,28 @@ function showAnswer(raw, { streaming = false, note = null } = {}) {
   answerRaw = raw || '';
   el.responseBody.classList.toggle('streaming', streaming && Boolean(answerRaw));
   if (!answerRaw) {
-    noteDraft = '';
+    answer.note = '';
     noteSource = '';
     el.responseBody.replaceChildren(el.placeholder);
     el.placeholder.hidden = false;
-    el.placeholder.classList.toggle('busy', asking);
-    el.placeholderText.textContent = asking
+    el.placeholder.classList.toggle('busy', isAsking(answer));
+    el.placeholderText.textContent = isAsking(answer)
       ? 'Asking TerrierGPT in a background tab…'
       : 'Pick an action above. The answer stays beside this page.';
     el.answerFoot.hidden = true;
     el.dismiss.hidden = true;
     el.post.hidden = true;
+    showSendTo(false);
     return;
   }
   el.placeholder.hidden = true;
-  const spec = journalForAction(answerActionId);
+  const spec = journalForAction(answer.actionId);
   if (spec && !streaming) {
     renderNote(spec, note);
   } else {
     // While it streams, the markers are noise. They are only a hand-off format.
     el.responseBody.innerHTML = renderMarkdown(answerRaw.split(NOTE_OPEN).join('').split(NOTE_CLOSE).join(''));
-    noteDraft = '';
+    answer.note = '';
     noteSource = '';
   }
   if (streaming && nearBottom) body.scrollTop = body.scrollHeight;
@@ -442,8 +462,9 @@ function showAnswer(raw, { streaming = false, note = null } = {}) {
  */
 function renderNote(spec, saved) {
   const split = splitNote(answerRaw);
-  noteDraft = typeof saved === 'string' ? saved : split.note;
+  answer.note = typeof saved === 'string' ? saved : split.note;
   noteSource = split.source;
+  const posted = answer.phase === 'posted';
 
   const card = document.createElement('section');
   card.className = 'note-card';
@@ -454,7 +475,7 @@ function renderNote(spec, saved) {
   kicker.textContent = spec.clientVisible ? 'Emails the client' : 'Goes on the ticket';
   const hint = document.createElement('span');
   hint.className = 'note-hint';
-  hint.textContent = answerPosted ? 'Posted' : 'Exactly as shown. Click to edit.';
+  hint.textContent = posted ? 'Posted' : 'Exactly as shown. Click to edit.';
   head.append(kicker, hint);
 
   const text = document.createElement('div');
@@ -462,18 +483,18 @@ function renderNote(spec, saved) {
   text.setAttribute('role', 'textbox');
   text.setAttribute('aria-multiline', 'true');
   text.setAttribute('aria-label', spec.clientVisible ? 'Reply to post' : 'Work note to post');
-  text.contentEditable = answerPosted ? 'false' : 'plaintext-only';
+  text.contentEditable = posted ? 'false' : 'plaintext-only';
   text.spellcheck = true;
-  text.textContent = noteDraft;
+  text.textContent = answer.note;
   text.addEventListener('input', () => {
-    noteDraft = text.innerText.replace(/\u00a0/g, ' ');
-    postArmed = false;
+    answer.note = text.innerText.replace(/\u00a0/g, ' ');
+    answer.armed = false;
     syncPostButton();
   });
   text.addEventListener('blur', () => void saveNoteEdit());
   card.append(head, text);
 
-  if (noteSource === 'cleaned' && !answerPosted) {
+  if (noteSource === 'cleaned' && !posted) {
     const check = document.createElement('p');
     check.className = 'note-check';
     check.textContent = 'TerrierGPT did not mark the note, so the companion took out what looked like comments to you. Check it before posting.';
@@ -499,20 +520,21 @@ async function saveNoteEdit() {
   const url = shownURL || currentPage?.url || '';
   const saved = url ? (await loadAnswers())[url] : null;
   if (!saved?.text || saved.text !== answerRaw) return;
-  await rememberAnswer(url, { ...saved, note: noteDraft });
+  await rememberAnswer(url, { ...saved, note: answer.note });
 }
 
 function syncPostButton() {
-  const spec = journalForAction(answerActionId);
-  if (!spec || !answerRaw.trim() || asking) {
+  const spec = journalForAction(answer.actionId);
+  if (!spec || !answerRaw.trim() || isAsking(answer)) {
     el.post.hidden = true;
     return;
   }
+  const posted = answer.phase === 'posted';
   el.post.hidden = false;
-  el.post.disabled = posting || answerPosted || !noteDraft.trim();
-  el.post.textContent = answerPosted
+  el.post.disabled = answer.phase === 'posting' || posted || !answer.note.trim();
+  el.post.textContent = posted
     ? (spec.clientVisible ? 'Reply posted' : 'Work note posted')
-    : (postArmed ? spec.confirm : spec.verb);
+    : (answer.armed ? spec.confirm : spec.verb);
   el.post.title = spec.clientVisible
     ? 'Posts this reply where the client can read it. ServiceNow emails them, then the form reloads.'
     : 'Posts this as an internal work note, then reloads the form. Unsaved edits on the form are lost.';
@@ -520,12 +542,7 @@ function syncPostButton() {
 
 function clearAnswer() {
   answerRaw = '';
-  noteDraft = '';
-  answerActionId = '';
-  answerTicket = '';
-  answerURL = '';
-  answerPosted = false;
-  postArmed = false;
+  replaceAnswer(emptyAnswer());
   showAnswer('');
   el.answerLabel.textContent = 'Answer';
   el.responseAgent.hidden = true;
@@ -554,11 +571,7 @@ async function restoreAnswer(url) {
     clearAnswer();
     return;
   }
-  answerActionId = saved.actionId || '';
-  answerTicket = saved.ticketNumber || '';
-  answerURL = url;
-  answerPosted = saved.posted === true;
-  postArmed = false;
+  replaceAnswer(restoredAnswer(answer, saved, url));
   showAnswer(saved.text, { note: typeof saved.note === 'string' ? saved.note : null });
   el.answerLabel.textContent = saved.label || 'Answer';
   el.responseAgent.hidden = !saved.agent;
@@ -712,6 +725,20 @@ function applyInstance(id) {
   el.testPill.hidden = instance !== 'test';
   el.prod.title = INSTANCES.prod.origin;
   el.test.title = INSTANCES.test.origin;
+  // Roving tabindex (WAI-ARIA radio group): Tab reaches the checked radio, arrows move within.
+  el.prod.tabIndex = instance === 'prod' ? 0 : -1;
+  el.test.tabIndex = instance === 'test' ? 0 : -1;
+}
+
+/** Arrow keys move focus to the next or previous instance radio and check it, wrapping. */
+function onInstanceKey(event) {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const radios = [el.prod, el.test];
+  const next = radios[(radios.indexOf(event.currentTarget) + step + radios.length) % radios.length];
+  next.focus();
+  if (next.getAttribute('aria-checked') !== 'true') next.click();
 }
 
 // ----------------------------------------------------------------- active tab
@@ -734,7 +761,7 @@ async function refreshPage() {
   if (seq !== refreshSeq) return;
 
   const nextURL = info?.page?.url || info?.tab?.url || '';
-  if (nextURL && shownURL !== nextURL && !asking) await restoreAnswer(nextURL);
+  if (nextURL && shownURL !== nextURL && !isAsking(answer)) await restoreAnswer(nextURL);
   if (nextURL) shownURL = nextURL;
 
   renderCard(info);
@@ -780,24 +807,20 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
     return false;
   }
 
-  const keepAction = followUp ? (actionId || answerActionId) : actionId;
+  const keepAction = followUp ? (actionId || answer.actionId) : actionId;
   // A Reply or Work note is posted to the ticket, so ask for it in a form
   // where the note can be told apart from TerrierGPT's comments to the analyst.
   const postSpec = journalForAction(keepAction);
   const asked = postSpec ? `${text}\n${postingInstruction(postSpec)}` : text;
-  const keepTicket = followUp ? (answerTicket || currentPage?.ticket?.number || '') : (currentPage?.ticket?.number || '');
+  const keepTicket = followUp ? (answer.ticket || currentPage?.ticket?.number || '') : (currentPage?.ticket?.number || '');
   if (picking) await stopPick(false);
-  asking = true;
-  stopped = false;
-  answerActionId = '';
-  answerTicket = '';
-  answerPosted = false;
-  postArmed = false;
+  const askId = newAskId();
+  const askedURL = currentPage?.url || shownURL;
+  // The action and ticket are set once an answer lands; until then nothing is postable.
+  if (!moveTo('asking', { askId, url: askedURL, ticket: '', actionId: '', note: '' })) return false;
   renderActions();
   el.answerLabel.textContent = label || 'Answer';
   const agentLabel = selectedAgent?.name ?? '';
-  const askedURL = currentPage?.url || shownURL;
-  answerURL = askedURL;
   el.responseAgent.hidden = !agentLabel;
   el.responseAgent.textContent = agentLabel;
   el.spinner.hidden = false;
@@ -805,9 +828,10 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
   showAnswer('');
   say('Asking TerrierGPT…');
 
-  const askId = newAskId();
   const tracker = askTracker();
-  currentAsk = { id: askId, tracker };
+  const thisAsk = { id: askId, tracker, stopped: false };
+  currentAsk = thisAsk;
+  let answered = false;
 
   try {
     // The direct reply is one of several ways the answer can come back. If the
@@ -817,11 +841,11 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
       .then((reply) => tracker.reply(reply), () => {});
     let result = await tracker.promise;
     flushStream();
-    if (!stopped && (result?.reason === 'answer-lost' || result?.reason === 'generation-timeout')) {
+    if (!thisAsk.stopped && (result?.reason === 'answer-lost' || result?.reason === 'generation-timeout')) {
       const collected = await ask({ type: 'TG_ASK_COLLECT', payload: { id: askId } }).catch(() => null);
       if (collected?.done && isUsableReply(collected.result)) result = collected.result;
     }
-    if (stopped) {
+    if (thisAsk.stopped) {
       say('Stopped.');
       return false;
     }
@@ -837,17 +861,17 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
       return false;
     }
     if (result.text) {
-      answerActionId = keepAction || '';
-      answerTicket = keepTicket;
-      answerPosted = false;
+      // Still asking until `finally`: the post button waits for the answer to settle.
+      answered = true;
+      Object.assign(answer, { actionId: keepAction || '', ticket: keepTicket });
       showAnswer(result.text);
       say('Answer received.', 'ok');
       await rememberAnswer(askedURL, {
         text: result.text,
         label: label || 'Answer',
         agent: agentLabel,
-        actionId: answerActionId,
-        ticketNumber: answerTicket,
+        actionId: answer.actionId,
+        ticketNumber: answer.ticket,
       });
       syncPostButton();
     } else {
@@ -865,10 +889,10 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
   } finally {
     flushStream(false);
     if (currentAsk?.id === askId) currentAsk = null;
-    asking = false;
+    if (answer.askId === askId && isAsking(answer)) moveTo(answered ? 'answered' : 'error');
     el.spinner.hidden = true;
     el.stop.hidden = true;
-    if (answerRaw) showAnswer(answerRaw, { note: journalForAction(answerActionId) && noteDraft ? noteDraft : null });
+    if (answerRaw) showAnswer(answerRaw, { note: journalForAction(answer.actionId) && answer.note ? answer.note : null });
     else showAnswer('');
     renderActions();
     // An ask queued while this one ran waited its turn. Pick it up now.
@@ -891,7 +915,7 @@ async function consumePending() {
     await scopeReady;
     const target = { tabId: pendingAsk.tabId ?? undefined, windowId: pendingAsk.windowId ?? undefined };
     if ((pendingAsk.tabId != null || pendingAsk.windowId != null) && !isMine(DOCKED ? { tabId: target.tabId } : target)) return;
-    if (asking) return;
+    if (isAsking(answer)) return;
     await chrome.storage.session.remove('pendingAsk');
     holdRefresh += 1;
     try {
@@ -939,6 +963,8 @@ el.prod.addEventListener('click', async () => {
   await renderAgents();
   say('Using TerrierGPT.');
 });
+el.prod.addEventListener('keydown', onInstanceKey);
+el.test.addEventListener('keydown', onInstanceKey);
 el.test.addEventListener('click', async () => {
   await setSettings({ instance: 'test' });
   applyInstance('test');
@@ -1051,7 +1077,7 @@ el.form.addEventListener('submit', (event) => {
     say('Write a question, or use one of the actions above.', 'error');
     return;
   }
-  void runAsk(instruction, { followUp: Boolean(answerRaw), label: 'Ask', actionId: answerActionId }).then((ok) => {
+  void runAsk(instruction, { followUp: Boolean(answerRaw), label: 'Ask', actionId: answer.actionId }).then((ok) => {
     if (ok) el.instruction.value = '';
   });
 });
@@ -1059,34 +1085,36 @@ el.form.addEventListener('submit', (event) => {
 el.post.addEventListener('click', () => void postCurrentAnswer());
 
 async function postCurrentAnswer() {
-  const spec = journalForAction(answerActionId);
-  if (!spec || posting || answerPosted) return;
-  // The panel may show another tab's page by the time the post lands.
-  const postURL = shownURL || currentPage?.url || '';
+  const spec = journalForAction(answer.actionId);
+  if (!spec || answer.phase !== 'answered') return;
+  // The answer names the page and ticket it was asked about, whatever the panel shows when the post lands.
+  const postURL = answer.url || shownURL || currentPage?.url || '';
   const liveNumber = currentPage?.ticket?.number || '';
-  const expectNumber = answerTicket || liveNumber;
-  if (answerTicket && liveNumber && answerTicket !== liveNumber) {
-    postArmed = false;
+  const expectNumber = answer.ticket || liveNumber;
+  if (answer.ticket && liveNumber && answer.ticket !== liveNumber) {
+    answer.armed = false;
     syncPostButton();
-    say(`This draft is for ${answerTicket}. This tab is ${liveNumber}.`, 'error');
+    say(`This draft is for ${answer.ticket}. This tab is ${liveNumber}.`, 'error');
     return;
   }
-  const prepared = postRequest({ field: spec.field, text: noteDraft, expectNumber });
+  const prepared = postRequest({ field: spec.field, text: answer.note, expectNumber });
   if (!prepared.ok) {
     say(describe(prepared.reason), 'error');
     return;
   }
-  if (spec.clientVisible && !postArmed) {
-    postArmed = true;
-    postArmedAt = Date.now();
+  if (spec.clientVisible && !answer.armed) {
+    answer.armed = true;
+    answer.armedAt = Date.now();
     syncPostButton();
     const who = currentPage?.ticket?.caller || 'the client';
     say(`This emails ${who} on ${prepared.expectNumber}. The form reloads, so unsaved edits there are lost. Click Email the client to send it.`, 'error');
     return;
   }
-  if (spec.clientVisible && Date.now() - postArmedAt < 600) return;
-  postArmed = false;
-  posting = true;
+  if (spec.clientVisible && Date.now() - answer.armedAt < 600) return;
+  if (!moveTo('posting')) return;
+  // The answer being posted. If the panel moves on (another page, a new ask), the result is not applied to that one.
+  const mine = answer;
+  const shown = { text: answerRaw, label: el.answerLabel.textContent, agent: el.responseAgent.hidden ? '' : el.responseAgent.textContent };
   syncPostButton();
   say(spec.clientVisible
     ? `Emailing ${currentPage?.ticket?.caller || 'the client'} on ${prepared.expectNumber}…`
@@ -1098,13 +1126,13 @@ async function postCurrentAnswer() {
       payload: { field: prepared.field, text: prepared.text, expectNumber: prepared.expectNumber },
     });
   } catch (error) {
-    posting = false;
+    if (answer === mine) moveTo('answered');
     syncPostButton();
     say(String(error), 'error');
     return;
   }
-  posting = false;
   if (!result?.ok) {
+    if (answer === mine) moveTo('answered');
     syncPostButton();
     if (result?.reason === 'wrong-ticket') {
       say(`This draft is for ${prepared.expectNumber}. The form is ${result.number || 'a different ticket'}.`, 'error');
@@ -1113,29 +1141,26 @@ async function postCurrentAnswer() {
     say(describe(result?.reason), 'error');
     return;
   }
-  answerPosted = true;
-  showAnswer(answerRaw, { note: noteDraft });
+  if (answer === mine && moveTo('posted')) showAnswer(answerRaw, { note: answer.note });
   const where = spec.clientVisible ? 'Reply posted. ServiceNow emails the client.' : 'Work note posted.';
   const check = result.confirmed === false ? ' Check the activity stream after the reload.' : '';
   say(`${where} ${result.number || prepared.expectNumber} is reloading.${check}`, 'ok');
   await rememberAnswer(postURL, {
-    text: answerRaw,
-    label: el.answerLabel.textContent,
-    agent: el.responseAgent.hidden ? '' : el.responseAgent.textContent,
-    actionId: answerActionId,
-    ticketNumber: answerTicket || result.number || prepared.expectNumber,
-    note: noteDraft,
+    ...shown,
+    actionId: mine.actionId,
+    ticketNumber: mine.ticket || result.number || prepared.expectNumber,
+    note: mine.note,
     posted: true,
   });
 }
 
 el.copy.addEventListener('click', async () => {
-  postArmed = false;
+  answer.armed = false;
   syncPostButton();
   if (!answerRaw) return;
-  const isNote = Boolean(journalForAction(answerActionId) && noteDraft.trim());
+  const isNote = Boolean(journalForAction(answer.actionId) && answer.note.trim());
   try {
-    await navigator.clipboard.writeText(isNote ? noteDraft : answerRaw);
+    await navigator.clipboard.writeText(isNote ? answer.note : answerRaw);
   } catch {
     say('Could not write to the clipboard.', 'error');
     return;
@@ -1149,9 +1174,56 @@ el.openTab.addEventListener('click', () => void ask({ type: 'TG_FOCUS_TAB' }).ca
 
 el.pick.addEventListener('click', () => void togglePick());
 
-el.sendMenu.addEventListener('click', () => void sendHandoff(false));
+el.sendMenu.addEventListener('click', () => {
+  showSendTo(false, { returnFocus: true });
+  void sendHandoff(false);
+});
 
-el.sendRecipes.addEventListener('click', () => void sendHandoff(true));
+el.sendRecipes.addEventListener('click', () => {
+  showSendTo(false, { returnFocus: true });
+  void sendHandoff(true);
+});
+
+// Send to…: a WAI-ARIA menu button. Enter, Space, or a click opens it on the first item.
+el.sendTo.addEventListener('click', () => showSendTo(el.sendToMenu.hidden));
+el.sendTo.addEventListener('keydown', onSendToKey);
+el.sendToMenu.addEventListener('keydown', onSendMenuKey);
+
+function sendItems() {
+  return [el.sendMenu, el.sendRecipes].filter((item) => !item.disabled);
+}
+
+/** Opens (focusing an item: 0 first, -1 last) or closes the Send to… menu. */
+function showSendTo(open, { focus = 0, returnFocus = false } = {}) {
+  el.sendToMenu.hidden = !open;
+  el.sendTo.setAttribute('aria-expanded', String(open));
+  if (open) sendItems().at(focus)?.focus();
+  else if (returnFocus) el.sendTo.focus();
+}
+
+function onSendToKey(event) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  showSendTo(true, { focus: event.key === 'ArrowDown' ? 0 : -1 });
+}
+
+function onSendMenuKey(event) {
+  const items = sendItems();
+  const at = items.indexOf(event.target);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    // The panel's own Escape (disarm a post, cancel a pick) waits for the next press.
+    event.stopPropagation();
+    showSendTo(false, { returnFocus: true });
+  } else if (event.key === 'Tab') {
+    showSendTo(false);
+  } else {
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (next === undefined || !items.length) return;
+    event.preventDefault();
+    items[(next + items.length) % items.length].focus();
+  }
+}
 
 el.dismiss.addEventListener('click', () => {
   clearAnswer();
@@ -1159,7 +1231,7 @@ el.dismiss.addEventListener('click', () => {
 });
 
 el.stop.addEventListener('click', async () => {
-  stopped = true;
+  if (currentAsk) currentAsk.stopped = true;
   // Free the panel now, even if the worker never answers the stop.
   currentAsk?.tracker.stop();
   await ask({ type: 'TG_STOP_GENERATION', payload: { askId: currentAsk?.id || null } }).catch(() => {});
@@ -1174,8 +1246,8 @@ document.addEventListener('keydown', (event) => {
     void stopPick(true);
     return;
   }
-  if (postArmed) {
-    postArmed = false;
+  if (answer.armed) {
+    answer.armed = false;
     syncPostButton();
     say('Left the reply in the panel.');
     return;
@@ -1262,8 +1334,8 @@ async function sendHandoff(wake) {
         wake,
         text,
         // The ticket and page the answer was asked about, not whatever tab is showing now.
-        title: answerTicket || (currentPage?.url === answerURL ? currentPage?.ticket?.number || currentPage?.title : '') || '',
-        url: answerURL || currentPage?.url || '',
+        title: answer.ticket || (currentPage?.url === answer.url ? currentPage?.ticket?.number || currentPage?.title : '') || '',
+        url: answer.url || currentPage?.url || '',
       },
     });
   } catch {
@@ -1289,7 +1361,8 @@ chrome.storage.session.onChanged.addListener((changes) => {
   if (changes.pendingAsk?.newValue) void consumePending();
   const live = changes.liveAnswer?.newValue;
   // Streamed text belongs to one ask. Another window's answer is never shown here.
-  if (asking && currentAsk && live?.text && forAsk(live, currentAsk.id)) {
+  if (isAsking(answer) && currentAsk && live?.text && forAsk(live, currentAsk.id)) {
+    if (answer.phase === 'asking') moveTo('streaming');
     currentAsk.tracker.text(live.text);
     queueStream(live.text);
   }
@@ -1319,6 +1392,7 @@ chrome.storage.sync.onChanged.addListener((changes) => {
 document.addEventListener('pointerdown', (event) => {
   if (!el.menu.hidden && !el.menu.contains(event.target) && !el.agentChip.contains(event.target)) showMenu(false);
   if (!el.gearMenu.hidden && !el.gearMenu.contains(event.target) && !el.settings.contains(event.target)) showGear(false);
+  if (!el.sendToMenu.hidden && !el.sendToMenu.contains(event.target) && !el.sendTo.contains(event.target)) showSendTo(false);
 });
 
 // Tab events from other windows (Chrome) or other tabs (Safari dock) are not this panel's.

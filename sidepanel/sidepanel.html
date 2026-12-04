@@ -29,6 +29,7 @@
       <symbol id="i-open" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4.5h6v6M19.5 4.5L11 13"/><path d="M17.5 14v3.4a2.1 2.1 0 0 1-2.1 2.1H6.6a2.1 2.1 0 0 1-2.1-2.1V8.6c0-1.2.9-2.1 2.1-2.1H10"/></g></symbol>
       <symbol id="i-menubar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M3.5 9h17"/><circle cx="16.5" cy="6.8" r=".6" fill="currentColor"/></g></symbol>
       <symbol id="i-flask" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5h5M10.5 3.5v5.3L5 18.2a1.6 1.6 0 0 0 1.4 2.3h11.2a1.6 1.6 0 0 0 1.4-2.3l-5.5-9.4V3.5"/><path d="M7.4 14.5h9.2"/></g></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14.5V3.5M8 7.5l4-4 4 4"/><path d="M8.5 10.5H7a2.5 2.5 0 0 0-2.5 2.5v5A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-5a2.5 2.5 0 0 0-2.5-2.5h-1.5"/></g></symbol>
       <symbol id="i-scope" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></g></symbol>
       <symbol id="i-clipboard" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="5" y="5" width="14" height="16" rx="2.6"/><rect x="8.8" y="3" width="6.4" height="4" rx="1.4"/><path d="M8.5 12h7M8.5 15.5h4.5" stroke-linecap="round"/></g></symbol>
       <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -44,8 +45,8 @@
       </div>
       <span class="spacer"></span>
       <div class="segment glass" role="radiogroup" aria-label="TerrierGPT instance">
-        <button id="instance-prod" type="button" role="radio" data-instance="prod" aria-checked="true">Prod</button>
-        <button id="instance-test" type="button" role="radio" data-instance="test" aria-checked="false">Test</button>
+        <button id="instance-prod" type="button" role="radio" data-instance="prod" aria-checked="true" tabindex="0">Prod</button>
+        <button id="instance-test" type="button" role="radio" data-instance="test" aria-checked="false" tabindex="-1">Test</button>
       </div>
       <button id="agent-chip" class="glass round tint-violet" type="button" aria-expanded="false" aria-controls="menu" title="Choose an agent">
         <svg aria-hidden="true"><use href="#i-person" /></svg>
@@ -163,12 +164,19 @@
           <button id="open-tab-response" class="glass round tint-azure" type="button" title="Continue in TerrierGPT" aria-label="Continue in TerrierGPT">
             <svg aria-hidden="true"><use href="#i-open" /></svg>
           </button>
-          <button id="send-menu" class="glass round tint-gold" type="button" title="Send to TerrierGPT Menu" aria-label="Send to TerrierGPT Menu">
-            <svg aria-hidden="true"><use href="#i-menubar" /></svg>
-          </button>
-          <button id="send-recipes" class="glass round tint-ember" type="button" title="Send to the CTS Recipes inbox" aria-label="Send to the CTS Recipes inbox">
-            <svg aria-hidden="true"><use href="#i-flask" /></svg>
-          </button>
+          <div class="send-to">
+            <button id="send-to" class="glass round tint-gold" type="button" title="Send to…" aria-label="Send to…" aria-haspopup="menu" aria-expanded="false" aria-controls="send-to-menu">
+              <svg aria-hidden="true"><use href="#i-share" /></svg>
+            </button>
+            <div id="send-to-menu" class="send-to-menu" role="menu" aria-label="Send the answer to" hidden>
+              <button id="send-menu" class="tint-gold" type="button" role="menuitem" tabindex="-1" title="Send to TerrierGPT Menu">
+                <svg aria-hidden="true"><use href="#i-menubar" /></svg>TerrierGPT Menu
+              </button>
+              <button id="send-recipes" class="tint-ember" type="button" role="menuitem" tabindex="-1" title="Send to the CTS Recipes inbox">
+                <svg aria-hidden="true"><use href="#i-flask" /></svg>CTS Recipes inbox
+              </button>
+            </div>
+          </div>
         </div>
       </section>
     </main>
