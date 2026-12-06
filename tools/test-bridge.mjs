@@ -216,6 +216,26 @@ try {
   send({ op: 'catalog', id: 'catalog-missing' });
   const missing = await nextMessage(2000);
   check('a missing catalog is no-catalog', missing.ok === false && missing.reason === 'no-catalog');
+
+  send({ op: 'site-catalog', id: 'site-missing' });
+  const siteMissing = await nextMessage(2000);
+  check('a missing site catalog is no-catalog', siteMissing.ok === false && siteMissing.reason === 'no-catalog');
+
+  const SITE = 'SITE_CARD_BODY_4c1d';
+  mkdirSync(join(dir, 'ask-cts'));
+  writeFileSync(join(dir, 'ask-cts/catalog.json'), JSON.stringify({
+    built: '2026-10-31',
+    sites: [{ code: 'LAB', title: SITE, sections: [] }],
+  }));
+  send({ op: 'site-catalog', id: 'site-1' });
+  const siteServed = await nextMessage(2000);
+  check('the host serves the site catalog', siteServed.ok === true && siteServed.op === 'site-catalog' && siteServed.catalog.sites[0].code === 'LAB');
+  check('the site catalog is not logged', !stderr.includes(SITE));
+
+  writeFileSync(join(dir, 'ask-cts/catalog.json'), '{"sites":"nope"}');
+  send({ op: 'site-catalog', id: 'site-bad' });
+  const siteBad = await nextMessage(2000);
+  check('a site catalog without a site list is refused', siteBad.ok === false && siteBad.reason === 'no-catalog');
 } catch (error) {
   check(error.message, false);
   if (stderr) console.log(stderr);

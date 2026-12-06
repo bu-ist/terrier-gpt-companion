@@ -14,6 +14,7 @@
 import { INSTANCES, getSettings } from './lib/config.js';
 import { extractFromPage, pickExtraction, presentPage } from './lib/extract.js';
 import { makeCapture, compose, loadCaptures, addCapture, capturesKey } from './lib/prompt.js';
+import { buildSiteCapture } from './lib/site-card.js';
 import { scopeKey, scopeOfTab } from './lib/scope.js';
 import { describe } from './lib/messages.js';
 import { chatURL, loadAgents, agentsFor, mergeDiscoveredAgents } from './lib/agents.js';
@@ -851,7 +852,7 @@ async function requestSafariApp(message) {
   }
 }
 
-function requestHost(message) {
+function requestHost(message, timeoutMs = 8000) {
   if (SAFARI_NATIVE) return requestSafariApp(message);
   return new Promise((resolve) => {
     const port = connectHost();
@@ -862,7 +863,7 @@ function requestHost(message) {
     const timer = setTimeout(() => {
       pendingHost.delete(message.id);
       resolve({ ok: false, reason: 'bridge-failed' });
-    }, 8000);
+    }, timeoutMs);
     pendingHost.set(message.id, { resolve, timer });
     try {
       port.postMessage(message);
@@ -873,6 +874,30 @@ function requestHost(message) {
       resolve({ ok: false, reason: 'bridge-missing' });
     }
   });
+}
+
+const SITE_CATALOG_WAIT = 600;
+
+/** The Ask CTS books, read once from this Mac and kept for the browsing session. */
+async function siteCatalog() {
+  const stored = await chrome.storage.session.get(['siteCatalog', 'siteCatalogRetryAt']);
+  if (Array.isArray(stored.siteCatalog?.sites)) return stored.siteCatalog;
+  if (typeof stored.siteCatalogRetryAt === 'number' && Date.now() < stored.siteCatalogRetryAt) return null;
+  const reply = await requestHost({ op: 'site-catalog', id: crypto.randomUUID() }, SITE_CATALOG_WAIT);
+  if (reply?.ok && Array.isArray(reply.catalog?.sites)) {
+    await chrome.storage.session.set({ siteCatalog: reply.catalog, siteCatalogRetryAt: 0 });
+    return reply.catalog;
+  }
+  await chrome.storage.session.set({ siteCatalogRetryAt: Date.now() + 20_000 });
+  return null;
+}
+
+async function siteCardFor(text) {
+  const page = String(text || '').trim();
+  if (!page) return { ok: true, card: null };
+  const catalog = await siteCatalog();
+  if (!catalog) return { ok: false, reason: 'no-catalog' };
+  return { ok: true, card: buildSiteCapture(catalog, page) };
 }
 
 async function catalogFromHost() {
@@ -1160,6 +1185,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           break;
         case 'TG_CATALOG':
           sendResponse(await catalogFromHost());
+          break;
+        case 'TG_SITE_CARD':
+          sendResponse(await siteCardFor(message.payload?.text));
           break;
         case 'TG_ACTIVE_TAB_INFO': {
           const tab = await scopeTab(scope);
