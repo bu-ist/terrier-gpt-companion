@@ -16,6 +16,7 @@ import { askTracker, newAskId, forAsk, isUsableReply } from '../lib/ask-wait.js'
 import { emptyAnswer, moveAnswer, isAsking, restoredAnswer } from '../lib/answer.js';
 
 const SELECTION_ID = 'auto-selection';
+const SITE_CARD_ID = 'site-card';
 /** Safari docks this page inside the tab (content/dock.js) instead of a side panel. */
 const DOCKED = new URLSearchParams(location.search).has('dock');
 // Safari: the tab this docked panel lives in, so it only answers asks queued for it.
@@ -371,6 +372,45 @@ async function removeCapture(id) {
   const captures = (await loadCaptures()).filter((capture) => capture.id !== id);
   await saveCaptures(captures);
   renderCapsules(captures);
+}
+
+/**
+ * Offers the CTS site card for this page. The chip is replaced as the page
+ * changes, and it stays out of the prompt until the analyst turns it on.
+ * A missing catalog is quiet: Ask CTS's books are optional on this Mac.
+ */
+async function syncSiteCard(page) {
+  const captures = await loadCaptures();
+  const rest = captures.filter((capture) => capture.id !== SITE_CARD_ID);
+  const text = [page?.title, page?.body].filter(Boolean).join('\n').trim();
+  let card = null;
+  if (text) {
+    try {
+      const reply = await ask({ type: 'TG_SITE_CARD', payload: { text: text.slice(0, 20000) } });
+      if (reply?.ok && reply.card?.body) card = reply.card;
+    } catch {
+      card = null;
+    }
+  }
+  if (!card) {
+    if (rest.length !== captures.length) await saveCaptures(rest);
+    return;
+  }
+  const previous = captures.find((capture) => capture.id === SITE_CARD_ID);
+  await saveCaptures([
+    {
+      id: SITE_CARD_ID,
+      source: 'site',
+      title: card.title,
+      detail: card.detail,
+      url: null,
+      body: card.body,
+      enabled: previous?.body === card.body ? previous.enabled : false,
+      partial: null,
+      capturedAt: Date.now(),
+    },
+    ...rest,
+  ]);
 }
 
 async function syncSelection(page) {
@@ -767,6 +807,7 @@ async function refreshPage() {
   renderCard(info);
   if (info?.ok) await syncSelection(info.page);
   else await syncSelection(null);
+  await syncSiteCard(info?.ok ? info.page : null);
   await refreshCapsules();
   renderActions();
 }

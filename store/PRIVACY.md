@@ -1,6 +1,6 @@
 # Privacy Policy — TerrierGPT Companion
 
-_Last updated: 26 October 2026_
+_Last updated: 5 December 2026_
 
 ## Summary
 
@@ -33,6 +33,14 @@ this Mac. The text is not sent to a server of this extension.
 CTS Recipes wrote to `browser-actions.json` on this Mac. That list is prompts, not
 the page you are reading. A copy is held in the browser's session storage until
 the session ends. It is not sent to a server of this extension.
+
+**A CTS site card, when one is on the page.** The helper can also hand the panel
+a catalog you built on this Mac at
+`~/Library/Application Support/TerrierGPTMenu/ask-cts/catalog.json`.
+The panel keeps that catalog in session storage and may show a site chip.
+The chip is off until you turn it on. Only then does that site's text go into
+the TerrierGPT question with the page. The catalog is not sent anywhere by
+itself, and it is not in the extension.
 
 **Your settings.** Which TerrierGPT instance to use, whether to start a new conversation per
 question, and the maximum page length. These are kept in Chrome's settings storage and sync

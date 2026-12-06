@@ -25,6 +25,7 @@ Run before every commit:
 ```bash
 node tools/validate.mjs      # manifest vs. disk, icons, CSP, MV3 pitfalls
 node tools/test-prompt.mjs   # prompt composition, parity with the Swift app
+node tools/test-site-card.mjs # CTS site card, same fixture as the menu bar
 node tools/test-page.mjs
 node tools/test-pick.mjs
 node tools/test-bridge.mjs
