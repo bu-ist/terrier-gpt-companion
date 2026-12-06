@@ -1,0 +1,150 @@
+{
+  "catalog": {
+    "built": "2026-10-31",
+    "sites": [
+      {
+        "code": "RKC",
+        "codes": ["RKC"],
+        "title": "Kilachand Center Labs",
+        "aliases": ["Kilachand Center Labs"],
+        "pr": "Ortiz, Pia",
+        "clientRep": "Ortiz, Pia",
+        "secondary": "",
+        "hipaa": true,
+        "confirmed": true,
+        "gaps": "",
+        "hasPage": true,
+        "exported": "2026-09-27",
+        "file": "01 Site Info/Central/RKC.docx",
+        "sections": [
+          {"heading": "Printers", "text": "Queue RKC-PRN-2 in the lobby."},
+          {"heading": "Password vault", "text": "code is 1234"}
+        ]
+      },
+      {
+        "code": "LAW",
+        "codes": ["LAW"],
+        "title": "Law School Offices",
+        "aliases": ["Law School Offices"],
+        "pr": "Chen, Mei",
+        "clientRep": "Rivera, Ana",
+        "secondary": "",
+        "hipaa": false,
+        "confirmed": true,
+        "gaps": "",
+        "hasPage": true,
+        "exported": "2026-09-01",
+        "file": "01 Site Info/East/LAW.docx",
+        "sections": [
+          {"heading": "Printers", "text": "Queue LAW-PRN-01."}
+        ]
+      },
+      {
+        "code": "LAW",
+        "codes": ["LAW"],
+        "title": "Law School Annex",
+        "aliases": [],
+        "pr": "Other, Pat",
+        "clientRep": "",
+        "secondary": "",
+        "hipaa": false,
+        "confirmed": false,
+        "gaps": "no Site Info page",
+        "hasPage": false,
+        "exported": "",
+        "file": "",
+        "sections": []
+      },
+      {
+        "code": "WEST",
+        "codes": ["WEST"],
+        "title": "West Hall",
+        "aliases": ["West Hall"],
+        "pr": "Chen, Mei",
+        "clientRep": "Nguyen, Lee",
+        "secondary": "",
+        "hipaa": false,
+        "confirmed": true,
+        "gaps": "no Site Info page",
+        "hasPage": false,
+        "exported": "",
+        "file": "",
+        "sections": []
+      },
+      {
+        "code": "CTS",
+        "codes": ["CTS"],
+        "title": "Client Technology Services Desk",
+        "aliases": ["Client Technology Services Desk"],
+        "pr": "Chen, Mei",
+        "clientRep": "Chen, Mei",
+        "secondary": "",
+        "hipaa": false,
+        "confirmed": true,
+        "gaps": "",
+        "hasPage": true,
+        "exported": "2026-09-01",
+        "file": "01 Site Info/West/CTS.docx",
+        "sections": [
+          {"heading": "Printers", "text": "Do not use this section."}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a hostname picks that site and the printer note",
+      "text": "The instrument PC RKC-LAB-PC-0100 cannot print.",
+      "title": "RKC",
+      "detail": "HIPAA yes · Ortiz, Pia",
+      "body": "Site card for RKC. Exported 2026-09-27 from 01 Site Info/Central/RKC.docx.\nHIPAA: yes. Confirmed: yes.\nCite this file. If a fact is not written below, say it is not in the CTS site page.\n\nWho supports this site\nSite: Kilachand Center Labs\nClient rep: Ortiz, Pia\nCTS primary (PR): Ortiz, Pia\nHIPAA: yes\nConfirmed: yes\n\nNotes from the page that match this ticket:\n\n## Printers\nQueue RKC-PRN-2 in the lobby."
+    },
+    {
+      "name": "a password heading never rides along",
+      "text": "RKC-LAB-PC-0100 printer password",
+      "title": "RKC",
+      "detail": "HIPAA yes · Ortiz, Pia",
+      "body": "Site card for RKC. Exported 2026-09-27 from 01 Site Info/Central/RKC.docx.\nHIPAA: yes. Confirmed: yes.\nCite this file. If a fact is not written below, say it is not in the CTS site page.\n\nWho supports this site\nSite: Kilachand Center Labs\nClient rep: Ortiz, Pia\nCTS primary (PR): Ortiz, Pia\nHIPAA: yes\nConfirmed: yes\n\nNotes from the page that match this ticket:\n\n## Printers\nQueue RKC-PRN-2 in the lobby.",
+      "absent": ["1234", "Password vault"]
+    },
+    {
+      "name": "a hostname with no matching section does not invent one",
+      "text": "RKC-LAB-PC-0100 badge access",
+      "title": "RKC",
+      "detail": "HIPAA yes · Ortiz, Pia",
+      "body": "Site card for RKC. Exported 2026-09-27 from 01 Site Info/Central/RKC.docx.\nHIPAA: yes. Confirmed: yes.\nCite this file. If a fact is not written below, say it is not in the CTS site page.\n\nWho supports this site\nSite: Kilachand Center Labs\nClient rep: Ortiz, Pia\nCTS primary (PR): Ortiz, Pia\nHIPAA: yes\nConfirmed: yes\n\nNo section of this page mentions the ticket's printers, drives, or equipment. Do not invent them."
+    },
+    {
+      "name": "an all-caps site code of three letters matches",
+      "text": "LAW needs a new printer queue",
+      "title": "LAW",
+      "detail": "HIPAA no · Chen, Mei",
+      "body": "Site card for LAW. Exported 2026-09-01 from 01 Site Info/East/LAW.docx.\nHIPAA: no. Confirmed: yes.\nCite this file. If a fact is not written below, say it is not in the CTS site page.\n\nWho supports this site\nSite: Law School Offices\nClient rep: Rivera, Ana\nCTS primary (PR): Chen, Mei\nHIPAA: no\nConfirmed: yes\n\nNotes from the page that match this ticket:\n\n## Printers\nQueue LAW-PRN-01."
+    },
+    {
+      "name": "the ordinary word law is not a site",
+      "text": "the law requires a signature",
+      "title": null
+    },
+    {
+      "name": "a stop-list code in a sentence is not a site",
+      "text": "CTS ticket about a badge",
+      "title": null
+    },
+    {
+      "name": "a site with no page names the PR and invents nothing",
+      "text": "WEST desk phone is down",
+      "title": "WEST · no page",
+      "detail": "Ask Chen, Mei",
+      "body": "West Hall (WEST) has no Site Info page in the CTS books, as of the last sync on 2026-10-31.\nAsk the PR: Chen, Mei.\nDo not invent printers, drives, groups, or contacts.\nGaps: no Site Info page"
+    },
+    {
+      "name": "two even codes stay a list",
+      "text": "Please help LAW and WEST",
+      "title": "2 sites",
+      "detail": "LAW or WEST",
+      "body": "This page names more than one CTS site. Turn this on only to show the list. Do not treat either page as the one this ticket is about until the site is clear.\n\n- LAW · Chen, Mei · page exported 2026-09-01\n- WEST · Chen, Mei · no Site Info page",
+      "absent": ["LAW-PRN-01"]
+    }
+  ]
+}
