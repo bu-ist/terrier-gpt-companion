@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TerrierGPT Companion</title>
+    <title>TerrierChat Companion</title>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
@@ -40,11 +40,11 @@
     <header class="bar">
       <div class="identity">
         <svg class="mark" aria-hidden="true"><use href="#i-sparkles" /></svg>
-        <span class="wordmark">TerrierGPT</span>
+        <span class="wordmark">TerrierChat</span>
         <span id="test-pill" class="test-pill" title="Non-production test instance" hidden>TEST</span>
       </div>
       <span class="spacer"></span>
-      <div class="segment glass" role="radiogroup" aria-label="TerrierGPT instance">
+      <div class="segment glass" role="radiogroup" aria-label="TerrierChat instance">
         <button id="instance-prod" type="button" role="radio" data-instance="prod" aria-checked="true" tabindex="0">Prod</button>
         <button id="instance-test" type="button" role="radio" data-instance="test" aria-checked="false" tabindex="-1">Test</button>
       </div>
@@ -65,7 +65,7 @@
         <p class="kicker">Agent</p>
         <span id="agent-count" class="sheet-count"></span>
         <span class="spacer"></span>
-        <button id="agent-sync" class="glass round small tint-azure" type="button" title="Sync agents from TerrierGPT" aria-label="Sync agents from TerrierGPT">
+        <button id="agent-sync" class="glass round small tint-azure" type="button" title="Sync agents from TerrierChat" aria-label="Sync agents from TerrierChat">
           <svg aria-hidden="true"><use href="#i-sync" /></svg>
         </button>
         <button id="agent-add" class="glass round small tint-violet" type="button" title="Add an agent from its link" aria-label="Add an agent from its link" aria-expanded="false">
@@ -82,7 +82,7 @@
       <div id="agent-list" class="agent-list" role="listbox" aria-label="Agents"></div>
 
       <form id="agent-form" class="agent-form" hidden>
-        <p>In TerrierGPT, open the agent and use Copy link, then paste it here.</p>
+        <p>In TerrierChat, open the agent and use Copy link, then paste it here.</p>
         <label class="sr-only" for="agent-link">Agent link</label>
         <input id="agent-link" type="text" class="field" placeholder="https://…/c/new?agent_id=…" />
         <label class="sr-only" for="agent-name">Name</label>
@@ -161,7 +161,7 @@
           <button id="copy-response" class="glass round tint-jade" type="button" title="Copy answer" aria-label="Copy answer">
             <svg aria-hidden="true"><use href="#i-copy" /></svg>
           </button>
-          <button id="open-tab-response" class="glass round tint-azure" type="button" title="Continue in TerrierGPT" aria-label="Continue in TerrierGPT">
+          <button id="open-tab-response" class="glass round tint-azure" type="button" title="Continue in TerrierChat" aria-label="Continue in TerrierChat">
             <svg aria-hidden="true"><use href="#i-open" /></svg>
           </button>
           <div class="send-to">
@@ -169,8 +169,8 @@
               <svg aria-hidden="true"><use href="#i-share" /></svg>
             </button>
             <div id="send-to-menu" class="send-to-menu" role="menu" aria-label="Send the answer to" hidden>
-              <button id="send-menu" class="tint-gold" type="button" role="menuitem" tabindex="-1" title="Send to TerrierGPT Menu">
-                <svg aria-hidden="true"><use href="#i-menubar" /></svg>TerrierGPT Menu
+              <button id="send-menu" class="tint-gold" type="button" role="menuitem" tabindex="-1" title="Send to TerrierChat Menu">
+                <svg aria-hidden="true"><use href="#i-menubar" /></svg>TerrierChat Menu
               </button>
               <button id="send-recipes" class="tint-ember" type="button" role="menuitem" tabindex="-1" title="Send to the CTS Recipes inbox">
                 <svg aria-hidden="true"><use href="#i-flask" /></svg>CTS Recipes inbox

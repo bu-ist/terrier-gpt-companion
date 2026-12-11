@@ -1,5 +1,5 @@
 /**
- * Runs only on the TerrierGPT origins. Puts a composed prompt into the chat
+ * Runs only on the TerrierChat origins. Puts a composed prompt into the chat
  * composer, handles generation streaming, discovers account agents, and presses Send.
  *
  * Supports both standard <textarea> and [contenteditable="true"] editors,
@@ -567,7 +567,7 @@
     }
 
     // The open conversation's id, without borrowing the document title as a name.
-    // Titles are "TerrierGPT" or the chat subject, and a bad name sticks.
+    // Titles are "TerrierChat" or the chat subject, and a bad name sticks.
     try {
       const url = new URL(location.href);
       const currentId = url.searchParams.get('agent_id');
@@ -698,7 +698,7 @@
         if (askId) {
           lastAsk = { id: askId, result };
           // The reply below can be lost if the worker restarted while
-          // TerrierGPT was writing. This message wakes it with the answer.
+          // TerrierChat was writing. This message wakes it with the answer.
           report('TG_ASK_RESULT', { id: askId, result });
         }
         try {

@@ -3,7 +3,7 @@
  * Tests for the Safari build on iOS: a manifest without context menus or
  * keyboard commands, a worker that still loads without those APIs, a popup as
  * the toolbar button, and TG_SEND_TO_APP handing a ServiceNow ticket to
- * TerrierGPT for iPhone's app extension.
+ * TerrierChat for iPhone's app extension.
  *
  *     node tools/test-safari-ios.mjs
  */
@@ -142,14 +142,14 @@ try {
     await element('send').handlers.click?.();
     await new Promise((r) => setTimeout(r, 20));
     check('a failed send does not stay on "Sending…"', element('send-label').textContent !== 'Sending…' && element('send').disabled === false);
-    check('and the status line says what went wrong', /establish connection|TerrierGPT/i.test(element('status').textContent));
+    check('and the status line says what went wrong', /establish connection|TerrierChat/i.test(element('status').textContent));
     await element('open-dock').handlers.click?.();
     await new Promise((r) => setTimeout(r, 20));
     process.off('unhandledRejection', onUnhandled);
     check('no popup action leaves a rejection unhandled', unhandled === 0);
   }
   const html = readFileSync(join(OUT, 'popup/popup.html'), 'utf8');
-  check('Open TerrierGPT is a link the user taps', html.includes('href="terriergpt://capture"'));
+  check('Open TerrierChat is a link the user taps', html.includes('href="terriergpt://capture"'));
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

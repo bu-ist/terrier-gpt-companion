@@ -1,6 +1,6 @@
 /**
  * The side panel stays on the page you are reading.
- * A ticket is summarized in the card, the Tickets-shelf actions ask TerrierGPT
+ * A ticket is summarized in the card, the Tickets-shelf actions ask TerrierChat
  * in a background tab, and the answer is rendered here.
  */
 
@@ -163,7 +163,7 @@ let streamText = '';
 function moveTo(phase, patch) {
   const next = moveAnswer(answer, phase, patch);
   if (!next) {
-    console.warn(`[TerrierGPT] answer cannot move ${answer.phase} -> ${phase}`);
+    console.warn(`[TerrierChat] answer cannot move ${answer.phase} -> ${phase}`);
     return false;
   }
   answer = next;
@@ -304,7 +304,7 @@ function renderActions() {
 function catalogNote() {
   if (usesCatalog(currentPage, catalog)) return 'From CTS Recipes';
   if (currentPage?.kind !== 'ticket') return '';
-  if (catalogState === 'bridge') return 'Open TerrierGPT Menu once so these can load from CTS Recipes.';
+  if (catalogState === 'bridge') return 'Open TerrierChat Menu once so these can load from CTS Recipes.';
   return 'Open CTS Recipes once to load these from the Tickets shelf.';
 }
 
@@ -471,7 +471,7 @@ function showAnswer(raw, { streaming = false, note = null } = {}) {
     el.placeholder.hidden = false;
     el.placeholder.classList.toggle('busy', isAsking(answer));
     el.placeholderText.textContent = isAsking(answer)
-      ? 'Asking TerrierGPT in a background tab…'
+      ? 'Asking TerrierChat in a background tab…'
       : 'Pick an action above. The answer stays beside this page.';
     el.answerFoot.hidden = true;
     el.dismiss.hidden = true;
@@ -497,7 +497,7 @@ function showAnswer(raw, { streaming = false, note = null } = {}) {
 
 /**
  * A Reply or Work note shows two things: the note that will be posted, as
- * plain editable text, and anything TerrierGPT said to the analyst, which is
+ * plain editable text, and anything TerrierChat said to the analyst, which is
  * never posted.
  */
 function renderNote(spec, saved) {
@@ -537,7 +537,7 @@ function renderNote(spec, saved) {
   if (noteSource === 'cleaned' && !posted) {
     const check = document.createElement('p');
     check.className = 'note-check';
-    check.textContent = 'TerrierGPT did not mark the note, so the companion took out what looked like comments to you. Check it before posting.';
+    check.textContent = 'TerrierChat did not mark the note, so the companion took out what looked like comments to you. Check it before posting.';
     card.append(check);
   }
 
@@ -546,7 +546,7 @@ function renderNote(spec, saved) {
     const aside = document.createElement('details');
     aside.className = 'note-aside';
     const summary = document.createElement('summary');
-    summary.textContent = 'From TerrierGPT, not posted';
+    summary.textContent = 'From TerrierChat, not posted';
     const body = document.createElement('div');
     body.className = 'note-aside-body';
     body.innerHTML = renderMarkdown(split.aside);
@@ -681,7 +681,7 @@ async function renderAgents(selectedId) {
     el.agentList.append(agentRow({
       id: '',
       name: 'No agent',
-      description: 'Whatever model TerrierGPT is set to.',
+      description: 'Whatever model TerrierChat is set to.',
       selected: !selectedAgent,
     }));
   }
@@ -698,7 +698,7 @@ async function renderAgents(selectedId) {
     empty.className = 'agent-empty';
     empty.textContent = agents.length
       ? `No agent matches “${query.trim()}”.`
-      : 'No agents yet. Sync them from TerrierGPT, or add one from its link.';
+      : 'No agents yet. Sync them from TerrierChat, or add one from its link.';
     el.agentList.append(empty);
   }
 
@@ -850,7 +850,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
 
   const keepAction = followUp ? (actionId || answer.actionId) : actionId;
   // A Reply or Work note is posted to the ticket, so ask for it in a form
-  // where the note can be told apart from TerrierGPT's comments to the analyst.
+  // where the note can be told apart from TerrierChat's comments to the analyst.
   const postSpec = journalForAction(keepAction);
   const asked = postSpec ? `${text}\n${postingInstruction(postSpec)}` : text;
   const keepTicket = followUp ? (answer.ticket || currentPage?.ticket?.number || '') : (currentPage?.ticket?.number || '');
@@ -867,7 +867,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
   el.spinner.hidden = false;
   el.stop.hidden = false;
   showAnswer('');
-  say('Asking TerrierGPT…');
+  say('Asking TerrierChat…');
 
   const tracker = askTracker();
   const thisAsk = { id: askId, tracker, stopped: false };
@@ -893,7 +893,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
     if (!result?.ok) {
       const message = describe(result?.reason);
       if (answerRaw && result?.reason === 'answer-lost') {
-        say('The answer stopped arriving. The text above is what came through; open the TerrierGPT tab for the rest.', 'error');
+        say('The answer stopped arriving. The text above is what came through; open the TerrierChat tab for the rest.', 'error');
         return false;
       }
       say(message, 'error');
@@ -917,7 +917,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
       syncPostButton();
     } else {
       showAnswer(answerRaw || '');
-      say('TerrierGPT returned no text.', 'error');
+      say('TerrierChat returned no text.', 'error');
     }
     return Boolean(result.text);
   } catch (error) {
@@ -1002,7 +1002,7 @@ el.prod.addEventListener('click', async () => {
   await setSettings({ instance: 'prod' });
   applyInstance('prod');
   await renderAgents();
-  say('Using TerrierGPT.');
+  say('Using TerrierChat.');
 });
 el.prod.addEventListener('keydown', onInstanceKey);
 el.test.addEventListener('keydown', onInstanceKey);
@@ -1010,7 +1010,7 @@ el.test.addEventListener('click', async () => {
   await setSettings({ instance: 'test' });
   applyInstance('test');
   await renderAgents();
-  say('Using TerrierGPT Test.');
+  say('Using TerrierChat Test.');
 });
 
 el.agentSearch.addEventListener('input', () => void renderAgents());
@@ -1030,8 +1030,8 @@ el.agentSync.addEventListener('click', async () => {
       await renderAgents();
       if (result.source === 'api') {
         say(result.discoveredCount
-          ? `Found ${result.discoveredCount} agent${result.discoveredCount === 1 ? '' : 's'} in your TerrierGPT account.`
-          : 'Your TerrierGPT account has no agents yet.', 'ok');
+          ? `Found ${result.discoveredCount} agent${result.discoveredCount === 1 ? '' : 's'} in your TerrierChat account.`
+          : 'Your TerrierChat account has no agents yet.', 'ok');
       } else {
         say(result.discoveredCount
           ? `Found ${result.discoveredCount} agent${result.discoveredCount === 1 ? '' : 's'} on the open page. The account list did not answer.`
@@ -1207,7 +1207,7 @@ el.copy.addEventListener('click', async () => {
     return;
   }
   el.copy.querySelector('use')?.setAttribute('href', '#i-check');
-  say(isNote ? 'Note copied, without TerrierGPT\'s comments.' : 'Answer copied.', 'ok');
+  say(isNote ? 'Note copied, without TerrierChat\'s comments.' : 'Answer copied.', 'ok');
   setTimeout(() => el.copy.querySelector('use')?.setAttribute('href', '#i-copy'), 1600);
 });
 
@@ -1366,7 +1366,7 @@ async function sendHandoff(wake) {
   }
   handing = true;
   renderActions();
-  say(wake ? 'Sending to CTS Recipes…' : 'Saving to TerrierGPT Menu…');
+  say(wake ? 'Sending to CTS Recipes…' : 'Saving to TerrierChat Menu…');
   let result = null;
   try {
     result = await ask({
@@ -1391,7 +1391,7 @@ async function sendHandoff(wake) {
     return;
   }
   const shortened = result.truncated ? ' The text was shortened to fit the handoff.' : '';
-  say(wake ? `Sent to the CTS Recipes inbox.${shortened}` : `Saved to TerrierGPT Menu.${shortened}`, 'ok');
+  say(wake ? `Sent to the CTS Recipes inbox.${shortened}` : `Saved to TerrierChat Menu.${shortened}`, 'ok');
 }
 
 chrome.storage.session.onChanged.addListener((changes) => {
@@ -1410,9 +1410,9 @@ chrome.storage.session.onChanged.addListener((changes) => {
   const alive = changes.askAlive?.newValue;
   if (currentAsk && forAsk(alive, currentAsk.id)) {
     currentAsk.tracker.alive(alive.stage);
-    // Another window's question is in the TerrierGPT tab; this one takes its turn next.
+    // Another window's question is in the TerrierChat tab; this one takes its turn next.
     if (alive.stage === 'queued' && !answerRaw) say('Waiting for another window\'s question to finish…');
-    else if (alive.stage !== 'queued' && el.status.textContent.startsWith('Waiting for another window')) say('Asking TerrierGPT…');
+    else if (alive.stage !== 'queued' && el.status.textContent.startsWith('Waiting for another window')) say('Asking TerrierChat…');
   }
   if (currentAsk && forAsk(changes.askResult?.newValue, currentAsk.id)) currentAsk.tracker.settle(changes.askResult.newValue.result);
 });

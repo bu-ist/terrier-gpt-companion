@@ -2,7 +2,7 @@
 /**
  * Tests for the Safari build: the manifest Safari accepts, a worker that
  * loads as a classic script with no side panel or omnibox, the dock instead
- * of the panel, and native messages that go to TerrierGPT Menu's app extension.
+ * of the panel, and native messages that go to TerrierChat Menu's app extension.
  *
  *     node tools/test-safari.mjs
  */

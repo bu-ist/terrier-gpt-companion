@@ -1,4 +1,4 @@
-# Chrome Web Store Listing — TerrierGPT Companion
+# Chrome Web Store Listing — TerrierChat Companion
 
 > Last Updated: 2026-10-05
 > Visibility: **Unlisted** — pilot
@@ -6,17 +6,17 @@
 ## Store Listing
 
 **Extension Name**
-TerrierGPT Companion
+TerrierChat Companion
 
 **Short Description** (132 char max — this is 118)
-Send the page you are reading, or just your selection, into TerrierGPT with an instruction attached.
+Send the page you are reading, or just your selection, into TerrierChat with an instruction attached.
 
 **Detailed Description**
 
-TerrierGPT Companion puts what you are reading into TerrierGPT without copying and pasting.
+TerrierChat Companion puts what you are reading into TerrierChat without copying and pasting.
 
 Select text on any page and right-click to ask about it. Or open the side panel, add the whole
-page as context, write an instruction, and send. The text lands in the TerrierGPT message box,
+page as context, write an instruction, and send. The text lands in the TerrierChat message box,
 where you can read it over before submitting.
 
 What you can do:
@@ -30,41 +30,41 @@ Type "tg" and a space in the address bar, then your question, to send it straigh
 
 Use Alt+Shift+T to open the panel, Alt+Shift+S to capture the page, and Alt+Shift+Y to send.
 
-Send to a specific TerrierGPT agent instead of the default chat. Add an agent by pasting the
+Send to a specific TerrierChat agent instead of the default chat. Add an agent by pasting the
 link from its Copy link button, and it stays in the list.
 
-Switch between the TerrierGPT test and production instances from the panel.
+Switch between the TerrierChat test and production instances from the panel.
 
 How to use it:
 
-1. Sign in to TerrierGPT in a tab as you normally would.
+1. Sign in to TerrierChat in a tab as you normally would.
 2. Browse to whatever you want to ask about. On a ServiceNow ticket, allow that site once.
 3. Open the panel. Triage, Reply, Work note, and Summarize ask about the ticket.
    After you open CTS Recipes once, those buttons come from its Tickets shelf.
-4. The answer stays in the panel. Continue in TerrierGPT only if you want the full chat.
+4. The answer stays in the panel. Continue in TerrierChat only if you want the full chat.
 5. Pick adds one element from the page as context. To Menu and To Recipes, under the
-   answer, hand that answer to the TerrierGPT Menu app on this Mac.
+   answer, hand that answer to the TerrierChat Menu app on this Mac.
 
 About permissions:
 
 This extension does not have standing access to the websites you visit. It can reach the
-TerrierGPT site, which is how it places the prompt in the message box. For any other page, it
+TerrierChat site, which is how it places the prompt in the message box. For any other page, it
 reads the content only at the moment you ask it to — through a right-click, a keyboard shortcut,
 or a per-site permission you grant from the panel and can revoke in Settings.
 
 Nothing you capture is sent to a server run by this extension. Asking writes the prompt into
-the TerrierGPT tab you are signed into. To Menu and To Recipes write a handoff file on this
-Mac for the TerrierGPT Menu app, and To Recipes can open CTS Recipes. There is no account
+the TerrierChat tab you are signed into. To Menu and To Recipes write a handoff file on this
+Mac for the TerrierChat Menu app, and To Recipes can open CTS Recipes. There is no account
 and no analytics.
 
-This is an independent companion for Boston University's TerrierGPT service. It requires a BU
-login to TerrierGPT itself.
+This is an independent companion for Boston University's TerrierChat service. It requires a BU
+login to TerrierChat itself.
 
 **Category**
 Productivity
 
 **Single Purpose**
-Sends web page content and text selections into the TerrierGPT chat interface as a prompt.
+Sends web page content and text selections into the TerrierChat chat interface as a prompt.
 
 **Primary Language**
 English
@@ -76,7 +76,7 @@ English
 | Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `icons/icon-128.png` |
 | Screenshot 1 [REQUIRED] | 1280×800 | ⬜ Not created | Side panel with two chips and an instruction typed |
 | Screenshot 2 | 1280×800 | ⬜ Not created | Right-click menu open on a selected paragraph |
-| Screenshot 3 | 1280×800 | ⬜ Not created | The composed prompt sitting in the TerrierGPT message box |
+| Screenshot 3 | 1280×800 | ⬜ Not created | The composed prompt sitting in the TerrierChat message box |
 | Screenshot 4 | 1280×800 | ⬜ Not created | Settings, showing the per-site access list |
 | Small Promo Tile | 440×280 | ⬜ Not created | Optional for unlisted |
 
@@ -91,13 +91,13 @@ a course site or an internal tool.
 | Permission | Type | Justification |
 |------------|------|---------------|
 | `sidePanel` | permissions | The extension's main interface is a side panel where the user collects context, writes an instruction, and sends it. |
-| `contextMenus` | permissions | Adds "Ask TerrierGPT about …" and "Add … to TerrierGPT context" to the right-click menu, which is the primary way users capture a selection. |
+| `contextMenus` | permissions | Adds "Ask TerrierChat about …" and "Add … to TerrierChat context" to the right-click menu, which is the primary way users capture a selection. |
 | `storage` | permissions | Stores the user's own settings (which instance to use, whether to auto-send, page length cap) and holds captured context for the current browsing session. Nothing leaves the device. |
-| `tabs` | permissions | Needed to find or open the user's TerrierGPT tab and bring it to the front, and to show the current page's title in the panel so the user can see what they are about to capture. Reading `tab.url` requires this permission. |
+| `tabs` | permissions | Needed to find or open the user's TerrierChat tab and bring it to the front, and to show the current page's title in the panel so the user can see what they are about to capture. Reading `tab.url` requires this permission. |
 | `scripting` | permissions | Two uses: extracting text from the page the user asked to capture, and showing a brief confirmation toast after a right-click action so it is never silent. |
 | `activeTab` | permissions | Lets a right-click, keyboard shortcut, or icon click read that one tab without the extension holding standing access to every site. This is what keeps broad host access optional rather than required. |
-| `https://terriergpt.bu.edu/*` | host_permissions | The extension's whole purpose: placing the composed prompt into the TerrierGPT message box on this site. |
-| `https://test.terriergpt-nonprod.bu.edu/*` | host_permissions | The same, for Boston University's non-production TerrierGPT instance, which this pilot targets by default. |
+| `https://terriergpt.bu.edu/*` | host_permissions | The extension's whole purpose: placing the composed prompt into the TerrierChat message box on this site. |
+| `https://test.terriergpt-nonprod.bu.edu/*` | host_permissions | The same, for Boston University's non-production TerrierChat instance, which this pilot targets by default. |
 | `https://*/*`, `http://*/*` | optional_host_permissions | **Optional, never requested at install.** Asked for one origin at a time, from a button in the side panel, only when the user tries to capture a page from that site and explains why. Site buttons inside an extension panel do not qualify for `activeTab`, so this is the only way to support capturing from the panel. Granted sites are listed in Settings and can be revoked there. |
 
 ## Privacy & Data Use
@@ -108,7 +108,7 @@ a course site or an internal tool.
 
 The extension has no backend. It transmits nothing to the developer or to any third party.
 Captured page text is held in the browser's session storage and is written only into the
-TerrierGPT tab the user is signed into, at the moment the user presses Send. Settings are stored
+TerrierChat tab the user is signed into, at the moment the user presses Send. Settings are stored
 in Chrome's own sync storage.
 
 | Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
@@ -121,7 +121,7 @@ in Chrome's own sync storage.
 | Location | No | No | — | No |
 | Web history | No | No | — | No |
 | User activity | No | No | — | No |
-| Website content | Handled locally, not collected | No — written only into the user's own TerrierGPT tab, by their action | Building the prompt the user chose to send | No |
+| Website content | Handled locally, not collected | No — written only into the user's own TerrierChat tab, by their action | Building the prompt the user chose to send | No |
 
 ### Data Use Certification
 
@@ -159,13 +159,13 @@ alias or a group address is preferable).
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.1.0 | 2026-09-22 | Agent shortcuts: send to a chosen TerrierGPT agent via its own deep link. No new permissions. First build: side panel, context menus, omnibox, keyboard commands, two-instance switching. Loaded unpacked in Chrome 152 and exercised against the test instance; four bugs found and fixed (see README). | Draft |
+| 0.1.0 | 2026-09-22 | Agent shortcuts: send to a chosen TerrierChat agent via its own deep link. No new permissions. First build: side panel, context menus, omnibox, keyboard commands, two-instance switching. Loaded unpacked in Chrome 152 and exercised against the test instance; four bugs found and fixed (see README). | Draft |
 
 ## Review Notes
 
 ### Before submitting
 
-- [ ] Clear the pilot with whoever owns TerrierGPT at BU. The name and the branding are theirs,
+- [ ] Clear the pilot with whoever owns TerrierChat at BU. The name and the branding are theirs,
       and the store listing is public even when the extension itself is unlisted.
 - [ ] Confirm whether the developer account should be BU-owned rather than personal.
 - [ ] Host the privacy policy and paste the URL above.
@@ -181,8 +181,8 @@ alias or a group address is preferable).
 
 - Prompt injection depends on LibreChat's `data-testid` attributes (`text-input`, `send-button`,
   `new-chat-button`). A LibreChat upgrade that renames them breaks injection. The failure is
-  reported to the user as "Could not find the TerrierGPT message box" rather than being silent,
-  but it needs a code change to fix. Re-test after every TerrierGPT upgrade.
+  reported to the user as "Could not find the TerrierChat message box" rather than being silent,
+  but it needs a code change to fix. Re-test after every TerrierChat upgrade.
 - Chrome lists this extension under "Access requested" rather than "Full access" on an
   ordinary site, which is the intended posture and is worth pointing at if a reviewer asks.
 - Reviewers may question the broad `optional_host_permissions`. The justification above is the

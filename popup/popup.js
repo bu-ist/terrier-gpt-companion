@@ -1,8 +1,8 @@
 /**
  * The iOS popup. Reads the page or ServiceNow ticket in the tab and hands it to
- * TerrierGPT for iPhone through the app extension. If TerrierGPT is open on the
+ * TerrierChat for iPhone through the app extension. If TerrierChat is open on the
  * other half of the screen it shows up there on its own; otherwise the user
- * taps Open TerrierGPT. The app is never opened uninvited: in split view that
+ * taps Open TerrierChat. The app is never opened uninvited: in split view that
  * would push Safari off the screen.
  */
 import { describe } from '../lib/messages.js';
@@ -12,8 +12,8 @@ let page = null;
 let mode = 'page';
 
 const APP_REASONS = {
-  'bridge-missing': 'Open TerrierGPT once, then try again.',
-  'bridge-failed': 'TerrierGPT did not answer. Open it and try again.',
+  'bridge-missing': 'Open TerrierChat once, then try again.',
+  'bridge-failed': 'TerrierChat did not answer. Open it and try again.',
 };
 
 function reason(code) {
@@ -79,12 +79,12 @@ async function send() {
   if (reply?.ok) {
     $('send').classList.add('done');
     $('send-label').textContent = 'Sent';
-    setStatus('It is in TerrierGPT’s context tray.');
+    setStatus('It is in TerrierChat’s context tray.');
     $('open-app').hidden = false;
     return;
   }
   $('send').disabled = false;
-  $('send-label').textContent = 'Send to TerrierGPT';
+  $('send-label').textContent = 'Send to TerrierChat';
   setStatus(failure(reply, 'unknown-message'), 'error');
 }
 

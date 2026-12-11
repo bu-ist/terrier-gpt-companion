@@ -1,7 +1,7 @@
 # Agent conventions — terrier-gpt-companion
 
-TerrierGPT Companion: a Manifest V3 Chrome extension that reads the current page (ServiceNow
-tickets in particular), asks TerrierGPT (LibreChat), and shows the answer in a side panel.
+TerrierChat Companion: a Manifest V3 Chrome extension that reads the current page (ServiceNow
+tickets in particular), asks TerrierChat (LibreChat), and shows the answer in a side panel.
 The same source also builds the Safari extension carried by `../terrier-gpt-menubar`, and the
 iOS Safari extension carried by `../terrier-gpt-ios` (`safari-ios` target, `popup/`).
 
@@ -13,7 +13,7 @@ iOS Safari extension carried by `../terrier-gpt-ios` (`safari-ios` target, `popu
 | `service-worker.js` | Background worker |
 | `content/` | Content scripts, including the Safari in-tab dock (`dock.js`) |
 | `sidepanel/`, `options/` | Extension UI |
-| `popup/` | iOS Safari popup: Send to TerrierGPT for iPhone |
+| `popup/` | iOS Safari popup: Send to TerrierChat for iPhone |
 | `lib/` | Shared modules |
 | `tools/` | Build, validation, tests, packaging (plain Node, no `package.json`) |
 | `store/` | Chrome Web Store listing and privacy policy |

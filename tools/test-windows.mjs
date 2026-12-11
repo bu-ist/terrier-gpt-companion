@@ -3,7 +3,7 @@
  * Two browser windows, one panel each. Every read, capture, pick, post, and
  * queued ask stays in the window (Chrome) or tab (Safari dock) it came from,
  * and one window's question never runs over the other's in the shared
- * TerrierGPT tab.
+ * TerrierChat tab.
  *
  * Loads the real worker (bundled into one script, as the Safari build does)
  * against a fake `chrome` with two windows, window 2 focused last.
@@ -214,7 +214,7 @@ const asks = await Promise.all([
   send({ type: 'TG_ASK', scope: { windowId: 2 }, payload: { instruction: 'Two?', captures: [], askId: 'ask-two' } }),
 ]);
 check('each window gets its own answer', asks[0]?.text === 'answer for ask-one' && asks[1]?.text === 'answer for ask-two');
-check('the second question waits for the first in the TerrierGPT tab',
+check('the second question waits for the first in the TerrierChat tab',
   calls.askOrder.join(',') === 'start ask-one,end ask-one,start ask-two,end ask-two');
 
 calls.stopped = 0;
@@ -223,7 +223,7 @@ check('Stop does not stop another window\'s answer', calls.stopped === 0);
 
 // ------------------------------------------- Stop reaches the ask, wherever it is
 // Safari unloads the worker mid-answer: its memory of the running ask is gone,
-// so Stop forwards the ask id and the TerrierGPT tab decides.
+// so Stop forwards the ask id and the TerrierChat tab decides.
 calls.stops.length = 0;
 await send({ type: 'TG_STOP_GENERATION', payload: { askId: 'ask-after-restart' } });
 check('Stop forwards its ask id even when the worker has no running ask in memory', calls.stops.includes('ask-after-restart'));
@@ -234,7 +234,7 @@ const queuedTwo = send({ type: 'TG_ASK', scope: { windowId: 2 }, payload: { inst
 await sleep(10);
 await send({ type: 'TG_STOP_GENERATION', payload: { askId: 'ask-queued' } });
 const [ranOne, ranTwo] = await Promise.all([runningOne, queuedTwo]);
-check('Stop on a queued ask cancels it before it reaches the TerrierGPT tab', ranTwo?.reason === 'generation-stopped' && !calls.askOrder.includes('start ask-queued'));
+check('Stop on a queued ask cancels it before it reaches the TerrierChat tab', ranTwo?.reason === 'generation-stopped' && !calls.askOrder.includes('start ask-queued'));
 check('and the ask ahead of it still finishes', ranOne?.text === 'answer for ask-run');
 
 // ------------------------------------------- panel opens inside the user gesture
@@ -244,10 +244,10 @@ const opensNow = (name, fire) => {
   check(`${name} opens the panel before awaiting anything`, calls.opened.length === before + 1);
   return done;
 };
-await opensNow('Open TerrierGPT panel (context menu)', () => listeners.menus[0]({ menuItemId: 'tg-open-panel' }, tabs[2]));
+await opensNow('Open TerrierChat panel (context menu)', () => listeners.menus[0]({ menuItemId: 'tg-open-panel' }, tabs[2]));
 check('the re-read is still written for that window', session.data.reread?.windowId === 2);
-await opensNow('Open this page in TerrierGPT (context menu)', () => listeners.menus[0]({ menuItemId: 'tg-capture-page' }, tabs[0]));
-await opensNow('Ask TerrierGPT about the selection (context menu)', () => listeners.menus[0]({ menuItemId: 'tg-ask-selection' }, tabs[2]));
+await opensNow('Open this page in TerrierChat (context menu)', () => listeners.menus[0]({ menuItemId: 'tg-capture-page' }, tabs[0]));
+await opensNow('Ask TerrierChat about the selection (context menu)', () => listeners.menus[0]({ menuItemId: 'tg-ask-selection' }, tabs[2]));
 await opensNow('the capture-page shortcut', () => listeners.commands[0]('capture-page', tabs[2]));
 await opensNow('the send-capture shortcut', () => listeners.commands[0]('send-capture', tabs[2]));
 check('a shortcut-queued ask still names its window', session.data.pendingAsk?.windowId === 2);

@@ -147,7 +147,7 @@ check('plain note trims', splitNote('  hello  ').note === 'hello');
 check('plain note unwraps one fence', splitNote('```text\nhello\n```').note === 'hello');
 check('a fence inside a note is not taken as a wrapper', splitNote('See ```code``` below').note === 'See code below');
 
-// Only the note is posted. What TerrierGPT says to the analyst stays in the panel.
+// Only the note is posted. What TerrierChat says to the analyst stays in the panel.
 const chatty = [
   'This ticket stays in CTS -- no escalation needed. Here is the draft work note:',
   '',

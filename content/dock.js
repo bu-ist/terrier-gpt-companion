@@ -96,7 +96,7 @@
 
     frame = document.createElement('iframe');
     frame.className = 'tg-dock-frame';
-    frame.title = 'TerrierGPT Companion';
+    frame.title = 'TerrierChat Companion';
     frame.allow = 'clipboard-read; clipboard-write';
     // Extension pages need an explicit tabIndex so Safari will focus inputs inside.
     frame.tabIndex = 0;

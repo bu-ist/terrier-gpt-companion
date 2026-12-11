@@ -28,7 +28,7 @@ function say(message, tone = 'info') {
   }, tone === 'error' ? 10_000 : 4000);
 }
 
-/** Origins the extension was granted at runtime — the two TerrierGPT hosts are
+/** Origins the extension was granted at runtime — the two TerrierChat hosts are
  *  in the manifest and cannot be revoked, so they are not listed here. */
 async function renderOrigins() {
   const granted = await chrome.permissions.getAll();
@@ -156,14 +156,14 @@ document.getElementById('sign-in').addEventListener('click', async () => {
 });
 
 el.syncAgents?.addEventListener('click', async () => {
-  say('Scanning TerrierGPT tab for account agents…');
+  say('Scanning TerrierChat tab for account agents…');
   el.syncAgents.disabled = true;
   try {
     const res = await chrome.runtime.sendMessage({ type: 'TG_SYNC_AGENTS' });
     if (res?.ok) {
       await renderAgents();
       say(res.source === 'api'
-        ? `Found ${res.discoveredCount} agent${res.discoveredCount === 1 ? '' : 's'} in your TerrierGPT account.`
+        ? `Found ${res.discoveredCount} agent${res.discoveredCount === 1 ? '' : 's'} in your TerrierChat account.`
         : `Found ${res.discoveredCount} agent${res.discoveredCount === 1 ? '' : 's'} on the open page. The account list did not answer.`);
     } else {
       say(describe(res?.reason), 'error');

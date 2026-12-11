@@ -4,8 +4,8 @@
  *
  *     node tools/build.mjs chrome            # → dist/chrome
  *     node tools/build.mjs safari            # → dist/safari
- *     node tools/build.mjs safari --out DIR  # → DIR (TerrierGPT Menu's SafariExtension/Resources)
- *     node tools/build.mjs safari-ios        # → dist/safari-ios (TerrierGPT for iPhone)
+ *     node tools/build.mjs safari --out DIR  # → DIR (TerrierChat Menu's SafariExtension/Resources)
+ *     node tools/build.mjs safari-ios        # → dist/safari-ios (TerrierChat for iPhone)
  *
  * Chrome gets the files as they are. Safari differs in three ways:
  *
@@ -14,12 +14,12 @@
  *   script, each module in its own function scope.
  * - No side panel or omnibox. Those manifest keys go, and the panel page is
  *   made web-accessible so `content/dock.js` can dock it inside the tab.
- * - Native messages go to TerrierGPT Menu's app extension, not a host
+ * - Native messages go to TerrierChat Menu's app extension, not a host
  *   process. `globalThis.TG_TARGET = 'safari'` tells the worker so.
  *
  * Safari on iOS starts from the Safari build and goes further: no context
  * menus or keyboard commands, and the toolbar button opens `popup/`, which
- * sends the page or ticket to TerrierGPT for iPhone (`TG_TARGET = 'safari-ios'`).
+ * sends the page or ticket to TerrierChat for iPhone (`TG_TARGET = 'safari-ios'`).
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

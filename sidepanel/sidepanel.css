@@ -1,5 +1,5 @@
 /*
- * The same Liquid Glass vocabulary as the TerrierGPT menu bar app (TGDesign.swift):
+ * The same Liquid Glass vocabulary as the TerrierChat menu bar app (TGDesign.swift):
  * a faint drifting mesh behind everything, translucent surfaces that blur it,
  * a specular sheen from the top, a lit rim, and a coloured bloom under each
  * tinted control. Scarlet leads. Every other accent belongs to one instrument.
@@ -706,7 +706,7 @@ main {
 .answer-body th, .answer-body td { text-align: left; padding: 5px 8px; border-bottom: 0.5px solid var(--rim-low); vertical-align: top; }
 .answer-body th { font-weight: 650; color: var(--muted); }
 
-/* A Reply or Work note: what gets posted, apart from what TerrierGPT says to you. */
+/* A Reply or Work note: what gets posted, apart from what TerrierChat says to you. */
 .note-card {
   border-radius: var(--radius-control);
   background: var(--inset-fill);

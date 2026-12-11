@@ -2,7 +2,7 @@
 /**
  * Tests for prompt composition — the one piece of logic with no browser in it,
  * and the one that has to stay byte-compatible with `PromptComposer` in the
- * TerrierGPT macOS app so a prompt from either side reads the same.
+ * TerrierChat macOS app so a prompt from either side reads the same.
  *
  *     node tools/test-prompt.mjs
  */

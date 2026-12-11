@@ -1,6 +1,6 @@
 /**
  * Background orchestration: context menus, keyboard commands, the omnibox, and
- * getting a composed prompt into TerrierGPT without leaving the page the user
+ * getting a composed prompt into TerrierChat without leaving the page the user
  * is reading.
  *
  * Nothing is cached in module scope. The service worker is torn down after a
@@ -41,27 +41,27 @@ chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus?.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU.askSelection,
-      title: 'Ask TerrierGPT about "%s"',
+      title: 'Ask TerrierChat about "%s"',
       contexts: ['selection'],
     });
     chrome.contextMenus.create({
       id: MENU.captureSelection,
-      title: 'Add selection to TerrierGPT context',
+      title: 'Add selection to TerrierChat context',
       contexts: ['selection'],
     });
     chrome.contextMenus.create({
       id: MENU.capturePage,
-      title: 'Open this page in TerrierGPT',
+      title: 'Open this page in TerrierChat',
       contexts: ['page'],
     });
     chrome.contextMenus.create({
       id: MENU.captureLink,
-      title: 'Add this link to TerrierGPT context',
+      title: 'Add this link to TerrierChat context',
       contexts: ['link'],
     });
     chrome.contextMenus.create({
       id: MENU.openPanel,
-      title: 'Open TerrierGPT panel',
+      title: 'Open TerrierChat panel',
       contexts: ['action'],
     });
   });
@@ -73,7 +73,7 @@ chrome.runtime.onStartup.addListener(refreshBadge);
 if (HAS_SIDE_PANEL) {
   chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: true })
-    .catch((error) => console.error('[TerrierGPT] setPanelBehavior failed:', error));
+    .catch((error) => console.error('[TerrierChat] setPanelBehavior failed:', error));
 } else {
   // Without a side panel the toolbar button (and Alt+Shift+T) toggles the dock.
   chrome.action.onClicked.addListener((tab) => void toggleDock(tab, 'toggle'));
@@ -219,7 +219,7 @@ async function readActiveTab(scope) {
 
 /**
  * A tab the panel owns, kept in the background so asking never steals the
- * ticket the user is looking at. The user's own TerrierGPT tab is left alone.
+ * ticket the user is looking at. The user's own TerrierChat tab is left alone.
  */
 async function ensureWorkerTab(instance, url, readingScope = null) {
   const { workerTabId, workerOrigin } = await chrome.storage.session.get(['workerTabId', 'workerOrigin']);
@@ -315,7 +315,7 @@ async function focusTab(tab) {
   } catch {}
 }
 
-/** Places a prompt in a TerrierGPT tab. Used when the user explicitly wants the composer. */
+/** Places a prompt in a TerrierChat tab. Used when the user explicitly wants the composer. */
 async function sendToTerrier({ instruction, captures, openAndFocus = true }) {
   const settings = await getSettings();
   const instance = INSTANCES[settings.instance];
@@ -404,7 +404,7 @@ async function askToTerrier({ instruction, captures, askId = null }, scope = nul
 }
 
 /**
- * One TerrierGPT tab answers every panel, and it can only answer one question
+ * One TerrierChat tab answers every panel, and it can only answer one question
  * at a time: a second ask used to navigate it away mid-answer, and the first
  * window got the second window's text, or nothing. Asks from any window now
  * wait their turn. A waiting ask reports itself alive so its panel does not
@@ -438,7 +438,7 @@ function queueAskInWorker(payload, scope) {
 }
 
 /**
- * The panel heard nothing for a long time. Ask the TerrierGPT tab directly
+ * The panel heard nothing for a long time. Ask the TerrierChat tab directly
  * whether this ask finished: the tab keeps its last result in memory.
  */
 async function collectAsk(askId) {
@@ -454,7 +454,7 @@ async function collectAsk(askId) {
 }
 
 /**
- * Lists the account's agents through an open TerrierGPT tab, or a background
+ * Lists the account's agents through an open TerrierChat tab, or a background
  * one opened for this and closed again. The content script asks LibreChat's
  * own API and falls back to reading the page.
  */
@@ -514,8 +514,8 @@ async function signIn(scope) {
 }
 
 /**
- * Whether the selected instance is signed in, as an open TerrierGPT tab sees it.
- * Nothing is sent to the server: with no TerrierGPT tab open, the answer is unknown.
+ * Whether the selected instance is signed in, as an open TerrierChat tab sees it.
+ * Nothing is sent to the server: with no TerrierChat tab open, the answer is unknown.
  */
 async function sessionState() {
   const settings = await getSettings();
@@ -566,7 +566,7 @@ function panelFailure(error) {
   const detail = String(error?.message || error || '').trim();
   const known = describe(detail);
   if (known !== describe('unknown-message')) return known;
-  return `The TerrierGPT panel did not open${detail ? ` (${detail})` : ''}. Click the TerrierGPT toolbar button to open it.`;
+  return `The TerrierChat panel did not open${detail ? ` (${detail})` : ''}. Click the TerrierChat toolbar button to open it.`;
 }
 
 /** Opens, closes, or toggles the in-page panel on a tab. Safari only. */
@@ -690,7 +690,7 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
       body: info.linkUrl,
     });
     await addCapture(entry, scopeKey(panelScope(tab)));
-    await toast(tab?.id, 'Link added to TerrierGPT context');
+    await toast(tab?.id, 'Link added to TerrierChat context');
     return;
   }
 
@@ -715,7 +715,7 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
   }
 
   const result = await capture(tab, { mode: 'selection' });
-  await toast(tab?.id, result.ok ? 'Selection added to TerrierGPT context' : describe(result.reason), result.ok ? 'info' : 'error');
+  await toast(tab?.id, result.ok ? 'Selection added to TerrierChat context' : describe(result.reason), result.ok ? 'info' : 'error');
 });
 
 // ------------------------------------------------------------------- commands
@@ -745,7 +745,7 @@ chrome.commands?.onCommand.addListener(async (command, givenTab) => {
 // Safari has no omnibox. The keyword is a Chrome-only shortcut.
 chrome.omnibox?.onInputChanged.addListener((text, suggest) => {
   chrome.omnibox.setDefaultSuggestion({
-    description: `Ask TerrierGPT: <match>${escapeXml(text)}</match>`,
+    description: `Ask TerrierChat: <match>${escapeXml(text)}</match>`,
   });
   suggest([]);
 });
@@ -794,7 +794,7 @@ function escapeXml(value) {
 const NATIVE_HOST = 'com.brianmatute.terriergpt.companion';
 
 /**
- * Safari routes native messages to the app extension inside TerrierGPT Menu
+ * Safari routes native messages to the app extension inside TerrierChat Menu
  * (SafariWebExtensionHandler), one request and one reply, not to a host
  * process Chrome starts. The build sets this flag for the Safari copy.
  */
@@ -936,8 +936,8 @@ async function postJournal(payload, scope) {
 }
 
 /**
- * iOS: hands the page, selection, or ticket to TerrierGPT for iPhone through its app
- * extension, which drops it in the app's context tray. When TerrierGPT is open on the
+ * iOS: hands the page, selection, or ticket to TerrierChat for iPhone through its app
+ * extension, which drops it in the app's context tray. When TerrierChat is open on the
  * other half of the screen it arrives on its own; otherwise the popup offers to open it.
  */
 async function sendToApp(payload = {}) {
@@ -1117,7 +1117,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'TG_STOP_GENERATION': {
           // Stop only the answer this panel is waiting for, never another window's.
           const wanted = message.payload?.askId || null;
-          // Still waiting its turn: drop it before it reaches the TerrierGPT tab.
+          // Still waiting its turn: drop it before it reaches the TerrierChat tab.
           if (wanted && queuedAsks.has(wanted) && wanted !== runningAskId) {
             cancelledAsks.add(wanted);
             sendResponse({ ok: true, cancelled: true });
