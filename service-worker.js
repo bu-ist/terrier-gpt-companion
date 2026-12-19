@@ -16,6 +16,7 @@ import { extractFromPage, pickExtraction, presentPage } from './lib/extract.js';
 import { makeCapture, compose, loadCaptures, addCapture, capturesKey } from './lib/prompt.js';
 import { buildSiteCapture } from './lib/site-card.js';
 import { scopeKey, scopeOfTab } from './lib/scope.js';
+import { historyKeys } from './lib/history.js';
 import { describe } from './lib/messages.js';
 import { chatURL, loadAgents, agentsFor, mergeDiscoveredAgents } from './lib/agents.js';
 import { postJournalInPage, choosePostResult, postRequest } from './lib/journal.js';
@@ -86,10 +87,12 @@ chrome.tabs.onActivated.addListener(() => void refreshBadge());
 
 // A closed window's (Chrome) or tab's (Safari dock) context has no panel left to use it.
 chrome.windows?.onRemoved?.addListener((windowId) => {
-  chrome.storage.session.remove(capturesKey(scopeKey({ windowId }))).catch(() => {});
+  const scope = scopeKey({ windowId });
+  chrome.storage.session.remove([capturesKey(scope), ...historyKeys(scope)]).catch(() => {});
 });
 chrome.tabs.onRemoved?.addListener((tabId) => {
-  chrome.storage.session.remove(capturesKey(scopeKey({ tabId }))).catch(() => {});
+  const scope = scopeKey({ tabId });
+  chrome.storage.session.remove([capturesKey(scope), ...historyKeys(scope)]).catch(() => {});
 });
 
 /** The panel scope a tab belongs to: its window in Chrome, the tab itself where panels dock. */
@@ -362,12 +365,17 @@ async function storeAskResult(askId, result) {
   } catch {}
 }
 
-async function askToTerrier({ instruction, captures, askId = null }, scope, settings) {
+async function askToTerrier({ instruction, captures, askId = null, destination }, scope, settings) {
   const instance = INSTANCES[settings.instance];
+  if (destination && (destination.instance !== settings.instance || destination.agentId !== settings.agentId
+      || destination.newChatPerSend !== settings.newChatPerSend)) {
+    return { ok: false, reason: 'destination-changed' };
+  }
   const text = compose(instruction, captures ?? (await loadCaptures()));
   if (!text.trim()) return { ok: false, reason: 'empty-prompt' };
 
   const agent = settings.agentId ? agentsFor(await loadAgents(), instance.origin).find((item) => item.id === settings.agentId) : null;
+  if (destination?.agentId && !agent) return { ok: false, reason: 'destination-changed' };
   const stamp = { instance: instance.id, agent: agent?.name ?? null, chars: text.length, via: 'composer' };
   const freshURL = agent ? chatURL(instance.origin, agent.id) : `${instance.origin}/c/new`;
 
@@ -526,16 +534,21 @@ async function sessionState() {
   const instance = INSTANCES[settings.instance];
   const tabs = await chrome.tabs.query({ url: `${instance.origin}/*` });
   let known = false;
+  let connection = tabs.length ? 'unresponsive' : 'closed';
   for (const tab of tabs) {
-    if (tab.status !== 'complete') continue;
+    if (tab.status !== 'complete') {
+      if (connection !== 'connected') connection = 'loading';
+      continue;
+    }
     try {
       const pong = await chrome.tabs.sendMessage(tab.id, { type: 'TG_PING' });
       if (!pong?.ok) continue;
-      known = true;
-      if (pong.signedIn) return { ok: true, known: true, signedIn: true, origin: instance.origin };
+      connection = 'connected';
+      if (pong.signedIn === true) return { ok: true, connection, known: true, signedIn: true, origin: instance.origin };
+      if (pong.signedIn === false) known = true;
     } catch {}
   }
-  return { ok: true, known, signedIn: false, origin: instance.origin };
+  return { ok: true, connection, known, signedIn: false, origin: instance.origin };
 }
 
 /**
@@ -1196,6 +1209,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           const tab = await scopeTab(scope);
           sendResponse({
             ok: true,
+            id: tab?.id ?? null,
             title: tab?.title ?? '',
             url: tab?.url ?? '',
             scriptable: Boolean(tab?.url && /^https?:/i.test(tab.url)),

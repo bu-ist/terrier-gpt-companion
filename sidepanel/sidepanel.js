@@ -5,15 +5,17 @@
  */
 
 import { INSTANCES, getSettings, setSettings } from '../lib/config.js';
-import { SOURCE, makeCapture, loadCaptures as loadScoped, saveCaptures as saveScoped, addCapture as addScoped, capturesKey } from '../lib/prompt.js';
+import { SOURCE, compose, makeCapture, loadCaptures as loadScoped, saveCaptures as saveScoped, addCapture as addScoped, capturesKey } from '../lib/prompt.js';
 import { scopeKey, inScope } from '../lib/scope.js';
 import { describe } from '../lib/messages.js';
-import { parseAgentId, loadAgents, addAgent, agentsFor, searchAgents } from '../lib/agents.js';
-import { actionsFor, primaryAction, usesCatalog } from '../lib/actions.js';
+import { parseAgentId, loadAgents, addAgent, agentsFor, searchAgents, isFavorite, setFavorite } from '../lib/agents.js';
+import { primaryAction, usesCatalog } from '../lib/actions.js';
+import { loadLayouts, panelActions, customizeActions } from './customize.js';
 import { journalForAction, postRequest, postingInstruction, splitNote, NOTE_OPEN, NOTE_CLOSE } from '../lib/journal.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { askTracker, newAskId, forAsk, isUsableReply } from '../lib/ask-wait.js';
 import { emptyAnswer, moveAnswer, isAsking, restoredAnswer } from '../lib/answer.js';
+import { pageKey, openHistory, memoryHistory } from '../lib/history.js';
 
 const SELECTION_ID = 'auto-selection';
 const SITE_CARD_ID = 'site-card';
@@ -60,9 +62,15 @@ async function saveCaptures(captures) {
 async function addCapture(capture) {
   return addScoped(capture, scopeKey(await scopeReady));
 }
-/** Answers kept per page, so switching tabs and coming back does not lose one. */
-const ANSWERS_KEY = 'answers';
-const ANSWERS_KEPT = 20;
+let pageHistory;
+let shownKey = '';
+const historyReady = scopeReady.then(async (scope) => {
+  try {
+    pageHistory = await openHistory(scopeKey(scope));
+  } catch {
+    pageHistory = memoryHistory();
+  }
+});
 /** A queued ask the panel did not pick up within this long is stale: the user has moved on. */
 const PENDING_ASK_MAX_MS = 2 * 60_000;
 /** One accent per action, in order, like the Mac app's dock. The primary stays scarlet. */
@@ -80,6 +88,11 @@ const el = {
   sessionBadge: document.getElementById('session-badge'),
   sessionText: document.getElementById('session-text'),
   sessionDetail: document.getElementById('session-detail'),
+  checkConnections: document.getElementById('check-connections'),
+  chatLabel: document.getElementById('chat-label'),
+  chatStatus: document.getElementById('chat-status'),
+  recipesStatus: document.getElementById('recipes-status'),
+  recipesDetail: document.getElementById('recipes-detail'),
   signIn: document.getElementById('sign-in'),
   openSettings: document.getElementById('open-settings'),
   menu: document.getElementById('menu'),
@@ -107,6 +120,10 @@ const el = {
   clear: document.getElementById('clear'),
   capsules: document.getElementById('capsules'),
   answerLabel: document.getElementById('answer-label'),
+  showHistory: document.getElementById('show-history'),
+  historyDialog: document.getElementById('answer-history'),
+  historyTitle: document.getElementById('history-title'),
+  historyList: document.getElementById('history-list'),
   responseAgent: document.getElementById('response-agent'),
   spinner: document.getElementById('response-spinner'),
   stop: document.getElementById('stop-generation'),
@@ -126,10 +143,15 @@ const el = {
   instruction: document.getElementById('instruction'),
   clipboard: document.getElementById('clipboard'),
   send: document.getElementById('send'),
+  review: document.getElementById('review'),
+  reviewTarget: document.getElementById('review-target'),
+  reviewSummary: document.getElementById('review-summary'),
+  reviewText: document.getElementById('review-text'),
   status: document.getElementById('status'),
 };
 
 let currentPage = null;
+let currentTab = null;
 let catalog = null;
 let catalogState = 'fallback';
 let currentOrigin = null;
@@ -150,6 +172,7 @@ let currentAsk = null;
 let refreshSeq = 0;
 let refreshTimer = null;
 let consumeLock = null;
+let pendingMismatchId = null;
 let currentInstance = 'prod';
 let selectedAgent = null;
 /** A streaming answer follows the new text only while the reader is this close to the bottom. */
@@ -270,7 +293,7 @@ function renderCard(info) {
 }
 
 function renderActions() {
-  const actions = actionsFor(currentPage, catalog);
+  const actions = panelActions(currentPage, catalog);
   const note = catalogNote();
   el.catalogNote.hidden = !note;
   el.catalogNote.textContent = note;
@@ -291,7 +314,7 @@ function renderActions() {
     });
     el.actions.append(button);
   }
-  const asking = isAsking(answer);
+  const asking = isAsking(answer) || answer.phase === 'posting';
   el.send.disabled = asking;
   el.pick.disabled = asking || handing;
   el.clipboard.disabled = asking;
@@ -301,7 +324,7 @@ function renderActions() {
 }
 
 function catalogNote() {
-  if (usesCatalog(currentPage, catalog)) return 'From CTS Recipes';
+  if (usesCatalog(currentPage, catalog)) return catalogState === 'cached' ? 'From CTS Recipes (cached)' : 'From CTS Recipes';
   if (currentPage?.kind !== 'ticket') return '';
   if (catalogState === 'bridge') return 'Using built-in actions. Open TerrierChat Menu on your Mac to connect CTS Recipes.';
   return 'Using built-in actions. Open CTS Recipes to load your ticket actions.';
@@ -460,6 +483,7 @@ async function forceSelection(text, url) {
 }
 
 function showAnswer(raw, { streaming = false, note = null } = {}) {
+  el.showHistory.hidden = isAsking(answer) || answer.phase === 'posting' || !pageHistory?.list(shownKey).length;
   const body = el.responseBody;
   // Measured before the re-render: a reader who scrolled up to read stays put.
   const nearBottom = body.scrollHeight - body.scrollTop - body.clientHeight <= STICK_PX;
@@ -530,11 +554,12 @@ function renderNote(spec, saved) {
   text.spellcheck = true;
   text.textContent = answer.note;
   text.addEventListener('input', () => {
+    if (answer.phase !== 'answered') return;
     answer.note = text.innerText;
     answer.armed = false;
     syncPostButton();
+    void saveNoteEdit(hint);
   });
-  text.addEventListener('blur', () => void saveNoteEdit());
   card.append(head, text);
 
   if (noteSource === 'cleaned' && !posted) {
@@ -559,13 +584,14 @@ function renderNote(spec, saved) {
   el.responseBody.replaceChildren(...parts);
 }
 
-async function saveNoteEdit() {
-  const { url, note, phase } = answer;
-  if (phase !== 'answered') return;
-  const raw = answerRaw;
-  const saved = url ? (await loadAnswers())[url] : null;
-  if (!saved?.text || saved.posted || saved.text !== raw) return;
-  await rememberAnswer(url, { ...saved, note });
+async function saveNoteEdit(hint) {
+  const { askId, note } = answer;
+  try {
+    await pageHistory.edit(askId, note);
+    if (answer.askId === askId && answer.note === note) hint.textContent = 'Saved for this session';
+  } catch {
+    hint.textContent = 'Not saved. Copy your draft.';
+  }
 }
 
 function syncPostButton() {
@@ -584,8 +610,8 @@ function syncPostButton() {
     ? (spec.clientVisible ? 'Reply posted' : 'Work note posted')
     : (answer.armed ? spec.confirm : spec.verb);
   el.post.title = spec.clientVisible
-    ? 'Posts this reply where the client can read it. ServiceNow emails them, then the form reloads.'
-    : 'Posts this as an internal work note, then reloads the form. Unsaved edits on the form are lost.';
+    ? 'ServiceNow emails the client after you confirm. Save any form changes first.'
+    : 'Post an internal work note. Save any form changes first.';
 }
 
 function clearAnswer() {
@@ -596,36 +622,59 @@ function clearAnswer() {
   el.responseAgent.hidden = true;
 }
 
-async function loadAnswers() {
-  const { [ANSWERS_KEY]: answers = {} } = await chrome.storage.session.get(ANSWERS_KEY);
-  return answers;
-}
-
-/** Remembers the answer for the page it was asked about. */
 async function rememberAnswer(url, entry) {
-  if (!url) return;
-  const answers = await loadAnswers();
-  if (entry) answers[url] = { ...entry, at: Date.now() };
-  else delete answers[url];
-  const kept = Object.entries(answers)
-    .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
-    .slice(0, ANSWERS_KEPT);
-  await chrome.storage.session.set({ [ANSWERS_KEY]: Object.fromEntries(kept) });
+  await pageHistory.save(url, entry);
 }
 
-async function restoreAnswer(url, seq) {
-  const saved = url ? (await loadAnswers())[url] : null;
-  if (seq !== refreshSeq || isAsking(answer)) return;
+function restoreAnswer(saved = pageHistory.current(shownKey)) {
+  if (isAsking(answer)) return;
   if (!saved?.text) {
     clearAnswer();
     return;
   }
-  replaceAnswer(restoredAnswer(answer, saved, url));
+  replaceAnswer(restoredAnswer(answer, saved, shownURL));
   showAnswer(saved.text, { note: typeof saved.note === 'string' ? saved.note : null });
   el.answerLabel.textContent = saved.label || 'Answer';
   el.responseAgent.hidden = !saved.agent;
   el.responseAgent.textContent = saved.agent || '';
 }
+
+el.showHistory.addEventListener('click', () => {
+  const key = shownKey;
+  const number = currentPage?.ticket?.number;
+  el.historyTitle.textContent = number ? `${number} history` : 'Page history';
+  el.historyList.replaceChildren();
+  answer.armed = false;
+  syncPostButton();
+  for (const item of pageHistory.list(key)) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'history-row';
+    row.setAttribute('aria-current', String(item.id === answer.askId));
+    const heading = document.createElement('strong');
+    heading.textContent = [item.label, item.agent, item.posted ? 'Posted' : journalForAction(item.actionId) ? 'Draft' : ''].filter(Boolean).join(' · ');
+    const summary = document.createElement('span');
+    const text = item.note ?? (journalForAction(item.actionId) ? splitNote(item.text).note : item.text);
+    summary.textContent = text.trim().slice(0, 120) || 'Empty draft';
+    const time = document.createElement('span');
+    time.className = 'meta';
+    time.textContent = new Date(item.at).toLocaleString();
+    row.append(heading, summary, time);
+    row.addEventListener('click', async () => {
+      el.historyDialog.close();
+      if (key !== shownKey || isAsking(answer)) return;
+      restoreAnswer(item);
+      say('');
+      try {
+        await pageHistory.select(key, item.id);
+      } catch {
+        say('Couldn’t save this history selection.', 'error');
+      }
+    });
+    el.historyList.append(row);
+  }
+  el.historyDialog.showModal();
+});
 
 // -------------------------------------------------------------------- agents
 
@@ -639,8 +688,7 @@ function agentRow({ id, name, description, selected }) {
   const row = document.createElement('button');
   row.type = 'button';
   row.className = 'agent-row';
-  row.setAttribute('role', 'option');
-  row.setAttribute('aria-selected', String(selected));
+  row.setAttribute('aria-pressed', String(selected));
   row.dataset.id = id;
 
   const avatar = document.createElement('span');
@@ -685,6 +733,7 @@ async function renderAgents(selectedId) {
   el.agentCount.textContent = agents.length ? `${agents.length}` : '';
   const query = el.agentSearch.value;
   const shown = searchAgents(agents, query);
+  const focusedStar = document.activeElement?.dataset.favorite;
   el.agentList.replaceChildren();
   if (!query.trim()) {
     el.agentList.append(agentRow({
@@ -695,12 +744,33 @@ async function renderAgents(selectedId) {
     }));
   }
   for (const agent of shown) {
-    el.agentList.append(agentRow({
+    const group = document.createElement('div');
+    group.className = 'agent-choice';
+    const favorite = isFavorite(agent, origin);
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'round ghost favorite';
+    star.dataset.favorite = agent.id;
+    star.title = favorite ? `Remove ${agent.name} from favorites` : `Add ${agent.name} to favorites`;
+    star.setAttribute('aria-label', star.title);
+    star.setAttribute('aria-pressed', String(favorite));
+    star.append(icon('i-star'));
+    star.addEventListener('click', async () => {
+      try {
+        await setFavorite(agent.id, origin, !favorite);
+        await renderAgents();
+      } catch {
+        say('Couldn’t save your favorites. Try again.', 'error');
+      }
+    });
+    group.append(agentRow({
       id: agent.id,
       name: agent.name,
       description: agent.description,
       selected: agent.id === selectedAgent?.id,
-    }));
+    }), star);
+    el.agentList.append(group);
+    if (focusedStar === agent.id) star.focus();
   }
   if (!agents.length || !shown.length) {
     const empty = document.createElement('p');
@@ -724,12 +794,24 @@ async function chooseAgent(id) {
   say(selectedAgent ? `Selected ${selectedAgent.name}.` : 'Using the current TerrierChat model.', 'ok');
 }
 
+let checkSeq = 0;
 async function refreshSession() {
+  const seq = ++checkSeq;
   const instance = INSTANCES[currentInstance];
-  let state = null;
-  try {
-    state = await ask({ type: 'TG_SESSION' });
-  } catch {}
+  el.chatLabel.textContent = `${instance.label} tab`;
+  el.sessionDetail.textContent = '';
+  el.recipesDetail.textContent = '';
+  el.checkConnections.disabled = true;
+  for (const badge of [el.sessionBadge, el.chatStatus, el.recipesStatus]) badge.dataset.state = 'unknown';
+  for (const text of [el.sessionText, el.chatStatus, el.recipesStatus]) text.textContent = 'Checking…';
+  const catalogCheck = refreshCatalog();
+  const state = await ask({ type: 'TG_SESSION' }).catch(() => null);
+  if (seq !== checkSeq) return;
+  const connection = state?.connection;
+  el.chatStatus.textContent = {
+    connected: 'Connected', closed: 'Not open', loading: 'Loading', unresponsive: 'No response',
+  }[connection] || 'Unavailable';
+  el.chatStatus.dataset.state = connection === 'connected' ? 'in' : connection === 'closed' || connection === 'loading' ? 'unknown' : 'out';
   const signedIn = Boolean(state?.signedIn);
   const known = Boolean(state?.known);
   el.sessionBadge.dataset.state = signedIn ? 'in' : known ? 'out' : 'unknown';
@@ -738,8 +820,13 @@ async function refreshSession() {
     ? `You’re signed in to ${instance.label}.`
     : known
       ? `${instance.label} is signed out. Sign in, then ask again.`
-      : `Open ${instance.label} in a tab to check your sign-in status.`;
+      : connection === 'closed' ? `Open ${instance.label} in a tab, then check again.`
+        : `Wait for ${instance.label} to load or reload its tab, then check again.`;
+  await catalogCheck;
+  if (seq !== checkSeq) return;
+  el.checkConnections.disabled = false;
 }
+el.checkConnections.addEventListener('click', () => void refreshSession());
 
 function showGear(open) {
   el.gearMenu.hidden = !open;
@@ -799,6 +886,7 @@ function scheduleRefresh() {
 
 async function refreshPage() {
   const seq = ++refreshSeq;
+  await historyReady;
   let info = null;
   try {
     info = await ask({ type: 'TG_READ_ACTIVE_TAB' });
@@ -809,12 +897,22 @@ async function refreshPage() {
   if (seq !== refreshSeq) return;
 
   const nextURL = info?.page?.url || info?.tab?.url || '';
-  if (shownURL !== nextURL && !isAsking(answer)) {
-    say('');
-    await restoreAnswer(nextURL, seq);
+  const nextKey = pageKey(nextURL, info?.page?.ticket?.number);
+  const changed = shownKey !== nextKey;
+  if (changed || shownURL !== nextURL || currentTab?.id !== info?.tab?.id) {
+    if (el.review.open) el.review.close('changed');
+    if (el.historyDialog.open) el.historyDialog.close();
   }
-  if (seq !== refreshSeq) return;
+  currentTab = info?.tab;
   shownURL = nextURL;
+  shownKey = nextKey;
+  if (changed) {
+    el.instruction.value = pageHistory.question(shownKey);
+    if (!isAsking(answer)) {
+      say('');
+      restoreAnswer();
+    }
+  }
 
   renderCard(info);
   if (info?.ok) await syncSelection(info.page);
@@ -827,8 +925,7 @@ async function refreshPage() {
 
 // ----------------------------------------------------------------------- ask
 
-async function buildCaptures(followUp) {
-  const settings = await getSettings();
+async function buildCaptures(followUp, settings) {
   const list = [];
   if (currentPage?.body?.trim()) {
     list.push(makeCapture({
@@ -849,17 +946,46 @@ async function buildCaptures(followUp) {
       source: 'answer',
       title: 'Previous answer',
       body: previous.slice(0, 20000),
+      partial: previous.length > 20000 ? 'Truncated' : null,
     }));
   }
   return list;
 }
 
+/** Show the exact same compose() output as the worker, never interpreted as HTML. */
+function reviewQuestion(instruction, captures, destination, agentLabel) {
+  const prompt = compose(instruction, captures);
+  const instance = INSTANCES[destination.instance];
+  const fresh = destination.newChatPerSend || destination.agentId;
+  el.reviewTarget.textContent = `${instance.short} · ${agentLabel || 'Default model'} · ${fresh ? 'New chat' : 'May reuse the last chat'}`;
+  const sources = captures.map((item) => SOURCE[item.source]?.label || item.source);
+  el.reviewSummary.textContent = [
+    sources.join(', ') || 'Question only',
+    `${prompt.length.toLocaleString()} characters`,
+    captures.some((item) => item.partial) ? 'Some text was truncated.' : '',
+  ].filter(Boolean).join(' · ');
+  el.reviewText.textContent = prompt;
+  el.review.returnValue = 'cancel';
+  el.review.showModal();
+  el.reviewText.scrollTop = 0;
+  return new Promise((resolve) => {
+    el.review.addEventListener('close', () => {
+      el.reviewText.textContent = '';
+      resolve(el.review.returnValue);
+    }, { once: true });
+  });
+}
+
 async function runAsk(instruction, { followUp = false, label = 'Answer', actionId = '' } = {}) {
-  if (isAsking(answer)) return false;
+  if (isAsking(answer) || el.review.open || answer.phase === 'posting') return false;
   const page = currentPage;
+  const tab = currentTab;
+  const askedKey = shownKey;
   const askedURL = page?.url || shownURL;
   const text = String(instruction || '').trim();
-  const captures = await buildCaptures(followUp);
+  const settings = await getSettings();
+  const captures = await buildCaptures(followUp, settings);
+  if (isAsking(answer) || el.review.open) return false;
   if (picking) await stopPick(false);
   if (page !== currentPage || askedURL !== shownURL) {
     say('The page changed. Review the context and ask again.', 'error');
@@ -876,12 +1002,26 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
   const postSpec = journalForAction(keepAction);
   const asked = postSpec ? `${text}\n${postingInstruction(postSpec)}` : text;
   const keepTicket = followUp ? (answer.ticket || currentPage?.ticket?.number || '') : (currentPage?.ticket?.number || '');
+  const agentLabel = selectedAgent?.name ?? '';
+  const destination = { instance: currentInstance, agentId: selectedAgent?.id ?? null, newChatPerSend: settings.newChatPerSend };
+  answer.armed = false;
+  syncPostButton();
+  const decision = await reviewQuestion(asked, captures, destination, agentLabel);
+  if (decision !== 'send') {
+    say(decision === 'changed' ? 'Page changed. Nothing was sent.' : 'Question not sent.');
+    setTimeout(() => void consumePending(), 50);
+    return false;
+  }
+  const active = await ask({ type: 'TG_ACTIVE_TAB_INFO' }).catch(() => null);
+  if (!active?.ok || tab?.id !== active.id || tab?.url !== active.url || shownURL !== askedURL) {
+    say('The page changed. Review the context and ask again.', 'error');
+    return false;
+  }
   const askId = newAskId();
   // The action and ticket are set once an answer lands; until then nothing is postable.
   if (!moveTo('asking', { askId, url: askedURL, ticket: '', actionId: '', note: '' })) return false;
   renderActions();
   el.answerLabel.textContent = label || 'Answer';
-  const agentLabel = selectedAgent?.name ?? '';
   el.responseAgent.hidden = !agentLabel;
   el.responseAgent.textContent = agentLabel;
   el.spinner.hidden = false;
@@ -899,7 +1039,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
     // The direct reply is one of several ways the answer can come back. If the
     // worker was unloaded mid-answer, the reply never comes or the channel
     // closes; the stored result or a direct collect from the tab still lands.
-    ask({ type: 'TG_ASK', payload: { instruction: asked, captures, askId } })
+    ask({ type: 'TG_ASK', payload: { instruction: asked, captures, askId, destination } })
       .then((reply) => tracker.reply(reply), () => {});
     let result = await tracker.promise;
     flushStream();
@@ -928,6 +1068,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
       answerRaw = result.text;
       try {
         await rememberAnswer(askedURL, {
+          id: askId,
           text: result.text,
           label: label || 'Answer',
           agent: agentLabel,
@@ -956,9 +1097,9 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
     if (answer.askId === askId && isAsking(answer)) moveTo(answered ? 'answered' : 'error');
     el.spinner.hidden = true;
     el.stop.hidden = true;
-    if (askedURL !== shownURL) {
+    if (askedKey !== shownKey) {
       clearAnswer();
-      await restoreAnswer(shownURL, refreshSeq);
+      restoreAnswer();
       if (saved) say('Answer saved. Return to the original page to read it.', 'ok');
     } else {
       showAnswer(answerRaw);
@@ -984,14 +1125,19 @@ async function consumePending() {
     await scopeReady;
     const target = { tabId: pendingAsk.tabId ?? undefined, windowId: pendingAsk.windowId ?? undefined };
     if ((pendingAsk.tabId != null || pendingAsk.windowId != null) && !isMine(DOCKED ? { tabId: target.tabId } : target)) return;
-    if (isAsking(answer)) return;
-    await chrome.storage.session.remove('pendingAsk');
+    if (isAsking(answer) || el.review.open || answer.phase === 'posting') return;
     clearTimeout(refreshTimer);
     const info = await refreshPage();
+    const latest = (await chrome.storage.session.get('pendingAsk')).pendingAsk;
+    if (latest?.id !== pendingAsk.id) return;
     if (!info || (pendingAsk.tabId != null && pendingAsk.tabId !== info.tab?.id)
         || (pendingAsk.tabURL && pendingAsk.tabURL !== info.tab?.url)
         || (pendingAsk.url && pendingAsk.url !== info.page?.url)) {
-      say('The active page changed. Return to the original page and ask again.', 'error');
+      // Keep the queued question until the original page is back, or it goes stale.
+      if (pendingMismatchId !== pendingAsk.id) {
+        pendingMismatchId = pendingAsk.id;
+        say('The active page changed. Return to the original page and ask again.', 'error');
+      }
       return;
     }
     const seq = refreshSeq;
@@ -1001,7 +1147,9 @@ async function consumePending() {
       say('The page changed. Review the context and ask again.', 'error');
       return;
     }
-    const chosen = primaryAction(currentPage, catalog);
+    await chrome.storage.session.remove('pendingAsk');
+    pendingMismatchId = null;
+    const chosen = panelActions(currentPage, catalog).find((item) => item.primary) ?? primaryAction(currentPage, catalog);
     const instruction = String(pendingAsk.instruction || '').trim();
     const label = pendingAsk.label || chosen.label;
     await runAsk(instruction || chosen.prompt, { label, actionId: instruction ? '' : chosen.id });
@@ -1014,6 +1162,11 @@ async function consumePending() {
 // -------------------------------------------------------------------- events
 
 el.settings.addEventListener('click', () => showGear(el.gearMenu.hidden));
+document.getElementById('customize-actions').addEventListener('click', () => {
+  showGear(false);
+  el.settings.focus();
+  customizeActions(currentPage, catalog);
+});
 if (DOCKED) {
   document.body.classList.add('docked');
   const close = document.getElementById('dock-close');
@@ -1151,6 +1304,18 @@ el.clipboard.addEventListener('click', async () => {
   }
 });
 
+async function saveQuestionDraft(key, value) {
+  try {
+    await pageHistory.saveQuestion(key, value);
+  } catch {
+    say('Couldn’t save your question. Copy it before leaving the panel.', 'error');
+  }
+}
+
+el.instruction.addEventListener('input', () => {
+  if (shownKey) void saveQuestionDraft(shownKey, el.instruction.value);
+});
+
 el.form.addEventListener('submit', (event) => {
   event.preventDefault();
   const submitted = el.instruction.value;
@@ -1160,8 +1325,11 @@ el.form.addEventListener('submit', (event) => {
     return;
   }
   const followUp = Boolean(answerRaw) && ['answered', 'posted'].includes(answer.phase);
+  const key = shownKey;
   void runAsk(instruction, { followUp, label: 'Answer' }).then((ok) => {
-    if (ok && el.instruction.value === submitted) el.instruction.value = '';
+    if (!ok) return;
+    if (pageHistory.question(key) === submitted) void saveQuestionDraft(key, '');
+    if (shownKey === key && el.instruction.value === submitted) el.instruction.value = '';
   });
 });
 
@@ -1190,14 +1358,14 @@ async function postCurrentAnswer() {
     answer.armedAt = Date.now();
     syncPostButton();
     const who = currentPage?.ticket?.caller || 'the client';
-    say(`Email ${who} on ${prepared.expectNumber}? Unsaved form edits will be lost. Select “Email the client” to send or press Esc to cancel.`, 'error');
+    say(`Email ${who} on ${prepared.expectNumber}? Select “Email the client” to send or press Esc to cancel.`, 'error');
     return;
   }
   if (spec.clientVisible && Date.now() - answer.armedAt < 600) return;
   if (!moveTo('posting')) return;
   // The answer being posted. If the panel moves on (another page, a new ask), the result is not applied to that one.
   const mine = answer;
-  const shown = { text: answerRaw, label: el.answerLabel.textContent, agent: el.responseAgent.hidden ? '' : el.responseAgent.textContent };
+  const shown = { id: mine.askId, text: answerRaw, label: el.answerLabel.textContent, agent: el.responseAgent.hidden ? '' : el.responseAgent.textContent };
   showAnswer(answerRaw, { note: prepared.text });
   say(spec.clientVisible
     ? `Emailing ${currentPage?.ticket?.caller || 'the client'} on ${prepared.expectNumber}…`
@@ -1229,18 +1397,23 @@ async function postCurrentAnswer() {
   if (answer === mine && moveTo('posted')) {
     showAnswer(answerRaw, { note: prepared.text });
     const where = spec.clientVisible ? 'Reply posted. ServiceNow emails the client.' : 'Work note posted.';
-    const check = result.confirmed === false ? ' Check the activity stream after the reload.' : '';
-    say(`${where} ${result.number || prepared.expectNumber} is reloading.${check}`, 'ok');
-  } else if (answer.url === postURL) {
-    return;
+    const check = result.reload === false
+      ? ' Save your changes before refreshing the ticket.'
+      : result.confirmed === false ? ' Check the activity stream after refreshing.' : '';
+    say(`${where}${check}`, 'ok');
   }
-  await rememberAnswer(postURL, {
-    ...shown,
-    actionId: mine.actionId,
-    ticketNumber: mine.ticket || result.number || prepared.expectNumber,
-    note: prepared.text,
-    posted: true,
-  });
+  try {
+    await rememberAnswer(postURL, {
+      ...shown,
+      actionId: mine.actionId,
+      ticketNumber: mine.ticket || result.number || prepared.expectNumber,
+      note: prepared.text,
+      posted: true,
+    });
+    if (answer.askId === mine.askId && answer.phase !== 'posted') restoreAnswer();
+  } catch {
+    say('Posted, but history wasn’t saved. Check the ticket before posting again.', 'error');
+  }
 }
 
 el.copy.addEventListener('click', async () => {
@@ -1315,9 +1488,16 @@ function onSendMenuKey(event) {
   }
 }
 
-el.dismiss.addEventListener('click', () => {
+el.dismiss.addEventListener('click', async () => {
+  const id = answer.askId;
   clearAnswer();
-  void rememberAnswer(shownURL, null);
+  if (!id) return;
+  try {
+    await pageHistory.remove(id);
+    showAnswer(answerRaw);
+  } catch {
+    say('Couldn’t clear the saved answer.', 'error');
+  }
 });
 
 el.stop.addEventListener('click', async () => {
@@ -1471,6 +1651,7 @@ chrome.storage.local.onChanged.addListener((changes) => {
 chrome.storage.sync.onChanged.addListener((changes) => {
   if (changes.instance?.newValue) {
     applyInstance(changes.instance.newValue);
+    if (!el.gearMenu.hidden) void refreshSession();
     void renderAgents();
   }
   if (changes.agentId && !changes.instance) void renderAgents();
@@ -1485,35 +1666,53 @@ document.addEventListener('pointerdown', (event) => {
 
 // Tab events from other windows (Chrome) or other tabs (Safari dock) are not this panel's.
 chrome.tabs.onActivated.addListener((info) => {
-  if (isMine({ tabId: info.tabId, windowId: info.windowId })) scheduleRefresh();
+  if (isMine({ tabId: info.tabId, windowId: info.windowId })) {
+    scheduleRefresh();
+    void consumePending();
+  }
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!isMine({ tabId, windowId: tab.windowId })) return;
   const showing = tab.active || DOCKED;
   if (showing && changeInfo.url && picking) void stopPick(false);
-  if (showing && (changeInfo.status === 'complete' || changeInfo.url)) scheduleRefresh();
+  if (showing && (changeInfo.status === 'complete' || changeInfo.url)) {
+    scheduleRefresh();
+    void consumePending();
+  }
 });
 chrome.permissions.onAdded.addListener(() => scheduleRefresh());
 chrome.permissions.onRemoved.addListener(() => scheduleRefresh());
 
+let catalogSeq = 0;
 async function refreshCatalog() {
+  const seq = ++catalogSeq;
   try {
     const result = await ask({ type: 'TG_CATALOG' });
-    if (result?.ok && Array.isArray(result.catalog?.actions)) {
+    if (seq !== catalogSeq) return;
+    if (result?.ok && Array.isArray(result.catalog?.actions) && result.catalog.actions.length) {
       catalog = result.catalog;
-      catalogState = 'live';
+      catalogState = result.cached ? 'cached' : 'live';
     } else {
       catalog = null;
       catalogState = result?.reason === 'bridge-missing' || result?.reason === 'bridge-failed' ? 'bridge' : 'fallback';
     }
   } catch {
+    if (seq !== catalogSeq) return;
     catalog = null;
     catalogState = 'fallback';
   }
+  el.recipesStatus.textContent = { live: 'Catalog available', cached: 'Cached', bridge: 'Not connected', fallback: 'No actions' }[catalogState];
+  el.recipesStatus.dataset.state = catalogState === 'live' ? 'in' : 'unknown';
+  el.recipesDetail.textContent = {
+    live: '',
+    cached: 'Using saved actions. Open TerrierChat Menu on your Mac to refresh them.',
+    bridge: 'CTS Recipes is optional. Open TerrierChat Menu on your Mac to connect it.',
+    fallback: 'Open CTS Recipes on your Mac to load ticket actions.',
+  }[catalogState];
   renderActions();
 }
 
-const catalogReady = refreshCatalog();
+const catalogReady = Promise.all([refreshCatalog(), loadLayouts(renderActions)]);
 
 async function init() {
   await scopeReady;

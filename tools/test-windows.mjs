@@ -209,6 +209,13 @@ const badge = (tabId) => calls.badges.filter((b) => b.tabId === tabId).at(-1)?.t
 check('each window\'s badge counts its own context', badge(11) === '2' && badge(21) === '1');
 
 // ------------------------------------------------------------------- asking
+const closed = await send({ type: 'TG_SESSION' });
+check('a closed TerrierChat tab is not reported as signed out', closed.connection === 'closed' && !closed.known);
+const changed = await send({
+  type: 'TG_ASK', scope: { windowId: 1 },
+  payload: { askId: 'reviewed', instruction: 'Review?', captures: [], destination: { instance: 'test', agentId: null, newChatPerSend: true } },
+});
+check('a different environment than the preview blocks delivery', changed.reason === 'destination-changed' && !calls.askOrder.length);
 calls.askOrder.length = 0;
 const pending = Promise.all([
   send({ type: 'TG_ASK', scope: { windowId: 1 }, payload: { instruction: 'One?', captures: [], askId: 'ask-one' } }),
@@ -218,6 +225,8 @@ await chrome.storage.sync.set({ instance: 'test' });
 const asks = await pending;
 check('switching to Test after submission does not reroute either question', asks.every((item) => item.instance === 'prod'));
 await chrome.storage.sync.set({ instance: 'prod' });
+const connected = await send({ type: 'TG_SESSION' });
+check('a responsive signed-in tab reports both connection and sign-in', connected.connection === 'connected' && connected.known && connected.signedIn);
 check('each window gets its own answer', asks[0]?.text === 'answer for ask-one' && asks[1]?.text === 'answer for ask-two');
 check('the second question waits for the first in the TerrierChat tab',
   calls.askOrder.join(',') === 'start ask-one,end ask-one,start ask-two,end ask-two');
@@ -278,12 +287,15 @@ check('a panel that fails to open says so, not "cannot read this page"',
   Boolean(toastText) && !toastText.includes('cannot read this kind of page') && /panel/i.test(toastText));
 
 // --------------------------------------------- closed windows and tabs let go
+await session.set({ 'answers:w2': [], 'drafts:w2': {}, 'answers:t12': [], 'drafts:t12': {} });
 await session.set({ 'captures:w2': [{ id: 'x', enabled: true, body: 'a' }], 'captures:t12': [{ id: 'y', enabled: true, body: 'b' }] });
 for (const fn of listeners.windowsRemoved || []) fn(2);
 for (const fn of listeners.tabsRemoved || []) fn(12, { windowId: 1, isWindowClosing: false });
 await sleep(10);
 check('closing a window drops its context', !('captures:w2' in session.data));
 check('closing a tab drops its docked context', !('captures:t12' in session.data));
+check('closing a panel scope also releases its answers and drafts',
+  ['answers:w2', 'drafts:w2', 'answers:t12', 'drafts:t12'].every((key) => !(key in session.data)));
 
 // ------------------------------------------------------------- the panel
 const panel = readFileSync(join(ROOT, 'sidepanel/sidepanel.js'), 'utf8');

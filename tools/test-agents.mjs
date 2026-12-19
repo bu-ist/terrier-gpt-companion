@@ -6,6 +6,7 @@
  */
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isFavorite, setFavorite } from '../lib/agents.js';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const { parseAgentId, chatURL, shortLabel, promptURL, MAX_PROMPT_URL, mergeDiscoveredAgents, agentsFor, searchAgents, loadAgents, addAgent, removeAgent } = await import(
@@ -106,6 +107,14 @@ await mergeDiscoveredAgents([{ id: ID, name: 'Test helper' }, { id: ID, name: 'D
 const helpers = (await loadAgents()).filter((agent) => agent.id === ID);
 check('identical ids on different instances keep independent names',
   helpers.length === 2 && agentsFor(helpers, PROD)[0]?.name === 'Prod helper' && agentsFor(helpers, ORIGIN)[0]?.name === 'Test helper');
+await setFavorite(ID, ORIGIN, true);
+check('starring an agent with no favorite list still saves', isFavorite((await loadAgents()).find((agent) => agent.id === ID && agent.origin === ORIGIN), ORIGIN));
+await mergeDiscoveredAgents([{ id: ID, name: 'Updated name' }], ORIGIN);
+const starred = await loadAgents();
+check('favorites stay first through a sync', agentsFor(starred, ORIGIN)[0].id === ID && isFavorite(agentsFor(starred, ORIGIN)[0], ORIGIN));
+check('a Test favorite does not star its Prod counterpart', !isFavorite(agentsFor(starred, PROD).find((a) => a.id === ID), PROD));
+await setFavorite(ID, ORIGIN, false);
+check('removing a favorite restores the original ordering', agentsFor(await loadAgents(), ORIGIN)[0].id !== ID);
 await removeAgent(ID, ORIGIN);
 check('removing the Test agent leaves the Prod agent', (await loadAgents()).filter((agent) => agent.id === ID).map((agent) => agent.origin).join() === PROD);
 

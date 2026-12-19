@@ -39,18 +39,19 @@ fails loudly instead of silently.
 The panel stays on the page you are reading. TerrierChat answers in a background tab.
 
 - **Page card** — title and host, or, on a classic ServiceNow form, the number, state, caller, and short description. The form is read from the `gsft_main` frame, not the navigator around it.
-- **Actions** — on a ticket: Triage, Reply, Work note, and Summarize, from the CTS Recipes Tickets shelf (`triage-and-reply`, opted in with `surfaces: ["chrome"]`). Open CTS Recipes once so it can write that list. Until the list is there, the panel uses the same prompts baked in as a fallback and says so. On any other page: Summarize and Explain.
-- **Answer** — rendered in the panel with its formatting (headings, lists, tables, code). Copy it, or continue the same conversation in the TerrierChat tab. Asking does not switch away from the ticket, and it does not throw away the page text. Each page keeps its last answer for the session, so switching tabs and coming back brings it back.
-- **Post on the ticket** — a Reply or Work note answer shows a button that writes that draft onto the open ServiceNow record. Reply is a client comment: the button asks a second time, because ServiceNow emails the client, then the form reloads. Work note stays internal and posts on one click, then the form reloads. Triage and Summarize stay in the panel. The write uses the signed-in ServiceNow session. It does not click Update.
+- **Actions** — on a ticket: Triage, Reply, Work note, and Summarize, from the CTS Recipes Tickets shelf (`triage-and-reply`, opted in with `surfaces: ["chrome"]`). Open CTS Recipes once so it can write that list. Until the list is there, the panel uses the same prompts baked in as a fallback and says so. On any other page: Summarize and Explain. The gear menu can hide or reorder these actions. The first visible action is the keyboard shortcut.
+- **Review** — every question opens a preview of the exact message, the destination, and the agent before anything is sent. Back leaves the question unsent. If the environment, agent, or conversation setting changes after the preview, the send is refused.
+- **Answer** — rendered in the panel with its formatting (headings, lists, tables, code). Copy it, or continue the same conversation in the TerrierChat tab. Asking does not switch away from the ticket, and it does not throw away the page text. Each ticket keeps recent answers and the question you were typing for this session, so switching tabs and coming back brings them back. History reopens an earlier answer from the same ticket.
+- **Post on the ticket** — a Reply or Work note answer shows a button that writes that draft onto the open ServiceNow record. Reply is a client comment: the button asks a second time, because ServiceNow emails the client, then the form reloads. Work note stays internal and posts on one click, then the form reloads. If the form has unsaved changes, or Companion cannot tell, the post is refused and the draft stays in the panel. Triage and Summarize stay in the panel. The write uses the signed-in ServiceNow session. It does not click Update.
   Only the note is posted. The companion asks TerrierChat to put the note between `[[NOTE]]` and `[[/NOTE]]` as plain text; anything it says to you (an introduction, "let me know if you want changes") goes outside the markers and shows under *From TerrierChat, not posted*. If the markers are missing, the companion removes the lead-in, the sign-off, separators, title lines, and Markdown, and says so. The note is editable in the panel, and the button posts exactly what the card shows. Copy copies the note too.
 - **Context** — a selection on the page, a picked element, the clipboard, or a link, shown as capsules and included with the page. Pick highlights a block; one click adds it. The ticket fields still cover the usual ServiceNow form.
 - **Site card** — when the page names a CTS site that is in the local Ask CTS catalog on this Mac, a dimmed Site chip appears. It stays out of the question until you turn it on. The chip is who supports that site, plus the note from the site page that matches the ticket (a printer, a drive). A site with no page names the PR and does not fill the gap. Two sites named about equally stay a list. The books themselves are not in this repo. Rebuild the catalog with `python3 tools/build-site-catalog.py --material …`.
 - **To Menu / To Recipes** — under an answer. To Menu writes a handoff file for the menu-bar app. To Recipes also drops that file in the CTS Recipes inbox and opens it. Both stay on this Mac. The menu app has to have been opened once so it can register the bridge.
-- **Agents** — the person button in the header. Search by name or description, sync the whole account list, or paste an agent's Copy link.
+- **Agents** — the person button in the header. Search by name or description, sync the whole account list, paste an agent's Copy link, or star favorites for the selected environment.
 - **Right-click** — *Ask TerrierChat about "…"* opens the panel and asks about the selection. *Open this page in TerrierChat* opens the panel on the current page.
 - **Omnibox** — type `tg`, then a space, then the question. The answer comes back in the panel.
 - **Keyboard** — `Alt+Shift+T` opens the panel, `Alt+Shift+S` reads the page into it, `Alt+Shift+Y` asks with the primary action.
-- **Account** — the gear. Shows whether the selected instance is signed in, as an open TerrierChat tab sees it, and has **Sign in with BU Login**, which opens `/oauth/openid` directly and skips the TerrierChat sign-in page. A signed-out ask or sync opens it for you. Settings is there too.
+- **Account** — the gear. Checks whether a TerrierChat tab is open, whether that tab is signed in, and whether CTS Recipes is connected. **Check again** repeats the check. **Sign in with BU Login** opens `/oauth/openid` directly and skips the TerrierChat sign-in page. A signed-out ask or sync opens it for you. Settings is there too.
 - **Prod | Test** — Prod is the default, matching the menu bar app. Test shows an amber TEST badge.
 
 ## Agents
@@ -153,12 +154,13 @@ terriergpt-companion/
 │   ├── prompt.js              # capture model + prompt composition (mirrors the Swift app)
 │   ├── extract.js             # page extraction, ServiceNow fields, frame choice
 │   ├── actions.js             # ticket and page questions
+│   ├── history.js             # session drafts and answer history
 │   └── markdown.js            # answer rendering
 ├── content/composer.js        # the only persistent content script — TerrierChat origins only
 ├── content/picker.js          # injected when Pick is pressed, then removed from the page flow
 ├── content/dock.js            # Safari only: docks the panel inside the tab
 ├── popup/                     # Safari on iOS only: Send to TerrierChat for iPhone
-├── sidepanel/
+├── sidepanel/                 # panel, review, history, and action layout
 ├── options/
 ├── icons/
 ├── tools/
@@ -242,14 +244,15 @@ Four bugs were found and fixed in that pass, all of them only visible in a live 
 - The composer selectors are pinned to LibreChat's `#prompt-textarea` and assistant turn.
   A LibreChat upgrade that renames them breaks injection. The panel reports
   `composer-not-found` rather than failing quietly.
-- Asking always submits. The answer is what the panel is for. New chat lives in Settings.
+- Asking always shows a preview first. Send question submits. The answer is what the panel is for. New chat lives in Settings.
 - ServiceNow Agent Workspace (the Polaris UI) does not expose the classic form fields.
   The panel says so and falls back to the visible text. Classic `incident.do` is the path
   that reads number, caller, description, and the activity stream.
 - Pages Chrome does not let extensions script — `chrome://`, the Web Store, the new tab
   page, PDFs in the built-in viewer — cannot be read.
-- Extra context (selection, clipboard, links, picked elements) lives in session storage.
-  Reloading the extension clears it. Asking does not.
+- Extra context (selection, clipboard, links, picked elements), question drafts, note
+  drafts, and answer history live in session storage. Reloading the extension clears
+  them. Asking does not.
 - Pick reads the element under the pointer. It does not enter a shadow root, so Agent
   Workspace fields still fall back to the visible text of the block you click.
 - To Menu and To Recipes need the TerrierChat Menu app to have launched once on this Mac,
