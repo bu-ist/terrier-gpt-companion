@@ -51,9 +51,16 @@ async function renderOrigins() {
     revoke.className = 'link-btn';
     revoke.textContent = 'Revoke';
     revoke.addEventListener('click', async () => {
-      await chrome.permissions.remove({ origins: [origin] });
-      await renderOrigins();
-      say(`Revoked ${origin}`);
+      revoke.disabled = true;
+      try {
+        const removed = await chrome.permissions.remove({ origins: [origin] });
+        await renderOrigins();
+        say(removed ? `Access revoked for ${origin}` : `Couldn’t revoke access to ${origin}.`, removed ? 'ok' : 'error');
+      } catch {
+        say('Couldn’t revoke access. Check your browser’s extension settings.', 'error');
+      } finally {
+        revoke.disabled = false;
+      }
     });
 
     li.append(label, revoke);
@@ -85,9 +92,11 @@ async function renderAgents() {
     remove.className = 'link-btn';
     remove.textContent = 'Remove';
     remove.addEventListener('click', async () => {
-      await removeAgent(agent.id);
-      const { agentId } = await getSettings();
-      if (agentId === agent.id) await setSettings({ agentId: null });
+      await removeAgent(agent.id, agent.origin);
+      const { instance, agentId } = await getSettings();
+      if (agentId === agent.id && (!agent.origin || agent.origin === INSTANCES[instance].origin)) {
+        await setSettings({ agentId: null });
+      }
       await renderAgents();
       say(`Removed ${agent.name}`);
     });
@@ -101,8 +110,8 @@ function describeInstance(id) {
   const instance = INSTANCES[id];
   if (!instance) return '';
   return id === 'test'
-    ? `${instance.origin} — the non-production instance. The panel shows a TEST badge.`
-    : `${instance.origin} — the campus instance. This is the default.`;
+    ? `Test environment: ${instance.origin}. Look for the TEST badge in the panel.`
+    : `BU’s default environment (Prod): ${instance.origin}`;
 }
 
 async function init() {
@@ -124,7 +133,7 @@ async function init() {
 }
 
 el.instance.addEventListener('change', async () => {
-  await setSettings({ instance: el.instance.value });
+  await setSettings({ instance: el.instance.value, agentId: null });
   el.instanceNote.textContent = describeInstance(el.instance.value);
   say('Saved');
 });
@@ -136,10 +145,10 @@ el.newChat.addEventListener('change', async () => {
 
 el.maxChars.addEventListener('change', async () => {
   const value = Number(el.maxChars.value);
-  if (!el.maxChars.value.trim() || !Number.isFinite(value) || value < 1000 || value > 200000) {
+  if (!Number.isInteger(value) || value < 1000 || value > 200000) {
     const { maxPageChars } = await getSettings();
     el.maxChars.value = maxPageChars ?? DEFAULTS.maxPageChars;
-    el.maxCharsError.textContent = `Enter a number from 1,000 to 200,000. Kept ${Number(el.maxChars.value).toLocaleString()}.`;
+    el.maxCharsError.textContent = `Enter a whole number from 1,000 to 200,000. The limit is still ${Number(el.maxChars.value).toLocaleString()}.`;
     el.maxCharsError.hidden = false;
     el.maxChars.setAttribute('aria-invalid', 'true');
     return;
@@ -151,12 +160,12 @@ el.maxChars.addEventListener('change', async () => {
 });
 
 document.getElementById('sign-in').addEventListener('click', async () => {
-  const res = await chrome.runtime.sendMessage({ type: 'TG_SIGN_IN' });
+  const res = await chrome.runtime.sendMessage({ type: 'TG_SIGN_IN' }).catch(() => null);
   say(res?.ok ? 'BU Login opened in a new tab.' : describe(res?.reason), res?.ok ? 'ok' : 'error');
 });
 
 el.syncAgents?.addEventListener('click', async () => {
-  say('Scanning TerrierChat tab for account agents…');
+  say('Syncing agents from TerrierChat…');
   el.syncAgents.disabled = true;
   try {
     const res = await chrome.runtime.sendMessage({ type: 'TG_SYNC_AGENTS' });
@@ -164,7 +173,7 @@ el.syncAgents?.addEventListener('click', async () => {
       await renderAgents();
       say(res.source === 'api'
         ? `Found ${res.discoveredCount} agent${res.discoveredCount === 1 ? '' : 's'} in your TerrierChat account.`
-        : `Found ${res.discoveredCount} agent${res.discoveredCount === 1 ? '' : 's'} on the open page. The account list did not answer.`);
+        : `The account list was unavailable. Found ${res.discoveredCount} agent${res.discoveredCount === 1 ? '' : 's'} on the open page.`);
     } else {
       say(describe(res?.reason), 'error');
     }
@@ -177,6 +186,13 @@ el.syncAgents?.addEventListener('click', async () => {
 
 chrome.storage.local.onChanged.addListener((changes) => {
   if (changes.agents) void renderAgents();
+});
+chrome.storage.sync.onChanged.addListener((changes) => {
+  const instance = changes.instance?.newValue;
+  if (INSTANCES[instance]) {
+    el.instance.value = instance;
+    el.instanceNote.textContent = describeInstance(instance);
+  }
 });
 chrome.permissions.onAdded.addListener(() => void renderOrigins());
 chrome.permissions.onRemoved.addListener(() => void renderOrigins());

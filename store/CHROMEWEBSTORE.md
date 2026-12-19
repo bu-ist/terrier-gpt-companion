@@ -41,7 +41,9 @@ How to use it:
 2. Browse to whatever you want to ask about. On a ServiceNow ticket, allow that site once.
 3. Open the panel. Triage, Reply, Work note, and Summarize ask about the ticket.
    After you open CTS Recipes once, those buttons come from its Tickets shelf.
-4. The answer stays in the panel. Continue in TerrierChat only if you want the full chat.
+   Review the question, then send it.
+4. The answer stays in the panel. History can reopen an earlier answer from the
+   same ticket during this session. Continue in TerrierChat only if you want the full chat.
 5. Pick adds one element from the page as context. To Menu and To Recipes, under the
    answer, hand that answer to the TerrierChat Menu app on this Mac.
 

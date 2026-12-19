@@ -1,6 +1,6 @@
 # Privacy Policy — TerrierChat Companion
 
-_Last updated: 5 December 2026_
+_Last updated: 19 December 2026_
 
 ## Summary
 
@@ -15,6 +15,12 @@ stays on this Mac.
 (the ticket fields, or the visible article) is held in memory for the side panel. A selection,
 clipboard item, or link you add is held in your browser's session storage. It is cleared when
 you clear it, or when the browsing session ends. Asking does not delete it.
+
+The panel also keeps, for this browsing session only, the question you were typing, any
+edit to a Reply or Work note draft, and recent answers for the ticket or page in that
+window. That history stays on this computer. It is cleared when the window or docked
+tab closes, or when the browsing session ends. Dismissing an answer removes that saved
+copy.
 
 The prompt is written into the TerrierChat message box. It is not placed in the page URL, so
 ticket text is not added to Chrome's history by this extension.
@@ -45,6 +51,9 @@ itself, and it is not in the extension.
 **Your settings.** Which TerrierChat instance to use, whether to start a new conversation per
 question, and the maximum page length. These are kept in Chrome's settings storage and sync
 across your Chrome profile if you have Chrome Sync switched on. That syncing is Chrome's, not ours.
+
+Favorite agents and the order or visibility of quick actions are kept in this browser's
+local storage. They are not sent to a server of this extension.
 
 ## Where captured text goes
 

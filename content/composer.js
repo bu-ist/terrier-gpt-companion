@@ -615,7 +615,8 @@
     if (globalThis.__terrierGPTComposerLoad !== LOAD_TOKEN) return false;
 
     if (message?.type === 'TG_PING') {
-      sendResponse({ ok: true, path: location.pathname, signedIn: !isSignedOut() });
+      // A loading page is neither evidence of a session nor a sign-out.
+      sendResponse({ ok: true, path: location.pathname, signedIn: findComposer() ? true : isSignedOut() ? false : null });
       return false;
     }
 

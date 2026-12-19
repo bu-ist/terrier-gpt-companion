@@ -13,6 +13,10 @@ import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+import { postJournalInPage } from '../lib/journal.js';
+import { openHistory, pageKey } from '../lib/history.js';
+import { visibleActions, TICKET_ACTIONS } from '../lib/actions.js';
 
 globalThis.crypto ??= webcrypto;
 
@@ -126,6 +130,9 @@ const failureCodes = [
   'no-ticket',
   'no-form',
   'not-saved',
+  'unsaved-changes',
+  'form-unchecked',
+  'destination-changed',
   'wrong-ticket',
   'no-session',
   'post-failed',
@@ -259,6 +266,11 @@ const shown = 'Note\nHere is what was done:\nReset the password and confirmed si
 check('post request does not re-split an already shown note', postRequest({ field: 'work_notes', text: shown, expectNumber: 'INC001' }).text === shown);
 const ruled = 'Step one: rebooted.\n---\nStep two: reimaged the drive and restored the profile.';
 check('post request keeps every block around a separator', postRequest({ field: 'work_notes', text: ruled, expectNumber: 'INC001' }).text.includes('Step one: rebooted.'));
+const edited = '  # Literal heading\n`hostname` **literal** [label](https://example.org)\n  ';
+for (const field of ['comments', 'work_notes']) {
+  const prepared = postRequest({ field, text: edited, expectNumber: 'INC001' });
+  check(`${field} preserves edits through panel and worker validation`, postRequest(prepared).text === edited);
+}
 check('post request refuses any other field', postRequest({ field: 'state', text: 'no', expectNumber: 'INC001' }).reason === 'unknown-message');
 
 const chosen = choosePostResult([
@@ -268,6 +280,97 @@ const chosen = choosePostResult([
 check('post result ignores frames that are not the form', chosen.ok && chosen.number === 'INC001');
 check('post result reports no form when every frame misses', choosePostResult([{ result: { ok: false, reason: 'no-form' } }]).reason === 'no-form');
 check('post result surfaces a wrong ticket', choosePostResult([{ reason: 'wrong-ticket', number: 'INC002' }]).reason === 'wrong-ticket');
+
+// Run the injected function as a standalone script. No live form or network.
+async function simulateForm({ modified, journal = '', hiddenJournal = false, editDuring = false, editAfter = false }) {
+  const gf = {
+    modified, getTableName: () => 'incident', getUniqueValue: () => 'a'.repeat(32),
+    getValue: () => 'INC001',
+  };
+  let reloads = 0;
+  let requests = 0;
+  let timer;
+  const sandbox = {
+    window: { g_form: gf, g_ck: 'mock' },
+    document: { querySelectorAll: () => [{ value: journal, getClientRects: () => hiddenJournal ? [] : [{}] }] },
+    location: { reload: () => reloads++ },
+    setTimeout: (callback) => { timer = callback; },
+    fetch: async () => {
+      requests++;
+      if (editDuring) gf.modified = true;
+      return { ok: true, json: async () => ({ result: [] }) };
+    },
+  };
+  const post = vm.runInNewContext(`(${postJournalInPage})`, sandbox);
+  const result = await post(ready);
+  if (editAfter) gf.modified = true;
+  timer?.();
+  return { result, requests, reloads };
+}
+for (const state of [{ modified: true }, { modified: false, journal: 'Draft in ServiceNow' }, {}]) {
+  const { result, requests, reloads } = await simulateForm(state);
+  check(`dirty or unverifiable form blocks all requests: ${JSON.stringify(state)}`,
+    !result.ok && ['unsaved-changes', 'form-unchecked'].includes(result.reason) && !requests && !reloads);
+}
+for (const state of [{ editDuring: true }, { editAfter: true }, {}]) {
+  const { result, reloads } = await simulateForm({ modified: false, ...state });
+  check(`reload only if still clean: ${JSON.stringify(state)}`, result.ok && reloads === (state.editDuring || state.editAfter ? 0 : 1));
+}
+{
+  const { result, requests } = await simulateForm({ modified: false, journal: 'Hidden leftover', hiddenJournal: true });
+  check('a hidden journal leftover does not block a clean form', result.ok && requests >= 1);
+}
+{
+  const consume = fnBody(panelSource, 'consumePending');
+  const stale = consume.indexOf('PENDING_ASK_MAX_MS');
+  const keep = consume.indexOf('Keep the queued question');
+  const take = consume.lastIndexOf("chrome.storage.session.remove('pendingAsk')");
+  check('a queued question stays until the original page is back', stale >= 0 && keep > stale && take > keep);
+}
+
+// Drafts and answer history are session-only and isolated by panel and ticket.
+const session = {};
+chrome.storage.session = {
+  get: async (keys) => structuredClone(Object.fromEntries(keys.map((key) => [key, session[key]]))),
+  set: async (values) => Object.assign(session, structuredClone(values)),
+};
+const url = 'https://example.org/incident.do?sys_id=abc';
+const key = pageKey(url, 'INC001');
+const other = pageKey(url, 'INC002');
+check('the same ticket is recognized across link variants', key === pageKey(`${url}&view=classic`, 'INC001'));
+check('ticket number alone cannot mix sites', key !== pageKey('https://other.example/ticket', 'INC001'));
+check('ordinary pages retain their full URLs', pageKey(url) !== pageKey(`${url}&view=classic`));
+check('an unreadable ticket URL still gets a history key', pageKey('not a url', 'INC001') === 'page:not a url');
+const panel = await openHistory('w1');
+const entry = { id: 'first', text: '[[NOTE]]Original[[/NOTE]]', ticketNumber: 'INC001', actionId: 'reply' };
+await panel.save(url, entry);
+await panel.saveQuestion(key, 'A question in progress');
+await panel.edit(entry.id, edited);
+const reopened = await openHistory('w1');
+check('closing without blur preserves both drafts', reopened.question(key) === 'A question in progress' && reopened.current(key).note === edited);
+check('a different ticket does not inherit drafts or history', !reopened.current(other) && !reopened.question(other));
+check('a different window does not inherit history', !(await openHistory('w2')).current(key));
+await reopened.save(url, { ...entry, id: 'second' });
+await reopened.edit('second', '');
+check('an intentionally blank edit never restores the original note', reopened.current(key).note === '');
+await reopened.save(url, { ...entry, note: edited, posted: true });
+check('a late post updates only its own entry', reopened.list(key).length === 2 && reopened.current(key).id === 'second');
+await reopened.select(key, 'first');
+await reopened.edit('first', 'ignored');
+const posted = (await openHistory('w1')).current(key);
+check('restored posts stay read-only and never pick up later edits', posted.note === edited && restoredAnswer(fresh, posted, url).phase === 'posted');
+await reopened.remove('first');
+check('clearing an answer keeps the other answers', reopened.list(key).length === 1 && reopened.current(key).id === 'second');
+for (let i = 0; i < 10; i++) await reopened.save(url, { ...entry, id: `answer-${i}` });
+check('the latest eight answers are retained per ticket', reopened.list(key).length === 8 && reopened.current(key).id === 'answer-9');
+check('evicted answers leave no orphan draft', !Object.hasOwn(session['drafts:w1'].notes, 'second'));
+
+const layout = [{ id: 'reply', visible: true }, { id: 'triage', visible: false }, { id: 'removed', visible: true }];
+const customized = visibleActions(TICKET_ACTIONS, layout);
+check('custom order hides unchecked actions and adds new recipes', customized.map((a) => a.id).join() === 'reply,work-note,summarize');
+check('only the first visible action is primary', customized[0].primary && customized.filter((a) => a.primary).length === 1);
+check('customizing never edits recipe prompts or defaults', customized[0].prompt === TICKET_ACTIONS[1].prompt && TICKET_ACTIONS[0].primary);
+check('an outdated layout cannot hide all actions', visibleActions([TICKET_ACTIONS[0]], layout)[0]?.primary);
 
 console.log(failures ? `\n${failures} failing.` : '\nAll integration flow tests passed.');
 process.exit(failures ? 1 : 0);
