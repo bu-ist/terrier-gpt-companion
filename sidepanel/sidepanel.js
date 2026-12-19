@@ -149,7 +149,6 @@ let handing = false;
 let currentAsk = null;
 let refreshSeq = 0;
 let refreshTimer = null;
-let holdRefresh = 0;
 let consumeLock = null;
 let currentInstance = 'prod';
 let selectedAgent = null;
@@ -229,8 +228,8 @@ function renderCard(info) {
     currentPage = null;
     el.card.classList.remove('ticket');
     el.kicker.textContent = 'Page';
-    el.title.textContent = 'This page can’t be read';
-    el.meta.textContent = 'Extensions can’t read this kind of page.';
+    el.title.textContent = 'This page isn’t supported';
+    el.meta.textContent = 'Open a website or add text from your clipboard.';
     el.grant.hidden = true;
     return;
   }
@@ -243,10 +242,10 @@ function renderCard(info) {
   if (!info?.ok) {
     currentPage = null;
     el.kicker.textContent = host || 'Page';
-    el.meta.textContent = host;
+    el.meta.textContent = granted ? 'Reload the page and try again.' : '';
     el.grant.hidden = granted || info?.reason !== 'no-access';
     if (!el.grant.hidden) {
-      el.grantText.textContent = `Allow ${host || 'this site'} so the panel can read it. One site at a time. Revoke it in Settings.`;
+      el.grantText.textContent = `Allow Companion to read ${host || 'this site'}. You can revoke access in Settings.`;
     }
     if (info?.reason && info.reason !== 'no-access') say(describe(info.reason), 'error');
     return;
@@ -263,7 +262,7 @@ function renderCard(info) {
   } else {
     el.kicker.textContent = host || 'Page';
     const bits = [];
-    if (page.serviceNow) bits.push('Form fields were not on this page. Using the visible text.');
+    if (page.serviceNow) bits.push('Using visible text only. Open the classic form for ticket fields.');
     bits.push(`${page.body.length.toLocaleString()} characters`);
     if (page.truncated) bits.push('Truncated');
     el.meta.textContent = bits.join(' · ');
@@ -275,7 +274,7 @@ function renderActions() {
   const note = catalogNote();
   el.catalogNote.hidden = !note;
   el.catalogNote.textContent = note;
-  const ready = canRead() || el.capsules.childElementCount > 0;
+  const ready = canRead() || Boolean(el.capsules.querySelector('[data-enabled="true"]'));
   el.actions.replaceChildren();
   let tint = 0;
   for (const action of actions) {
@@ -304,8 +303,8 @@ function renderActions() {
 function catalogNote() {
   if (usesCatalog(currentPage, catalog)) return 'From CTS Recipes';
   if (currentPage?.kind !== 'ticket') return '';
-  if (catalogState === 'bridge') return 'Open TerrierChat Menu once so these can load from CTS Recipes.';
-  return 'Open CTS Recipes once to load these from the Tickets shelf.';
+  if (catalogState === 'bridge') return 'Using built-in actions. Open TerrierChat Menu on your Mac to connect CTS Recipes.';
+  return 'Using built-in actions. Open CTS Recipes to load your ticket actions.';
 }
 
 function renderCapsules(captures) {
@@ -319,7 +318,7 @@ function renderCapsules(captures) {
 
     const toggle = document.createElement('button');
     toggle.type = 'button';
-    toggle.title = capture.enabled ? 'Included in the prompt. Click to leave it out.' : 'Left out of the prompt. Click to include it.';
+    toggle.title = capture.enabled ? 'Included in your question. Click to exclude.' : 'Not included. Click to include in your question.';
     toggle.setAttribute('aria-pressed', String(capture.enabled));
     toggle.setAttribute('aria-label', `${meta.label}: include in the prompt`);
     const dot = document.createElement('span');
@@ -379,9 +378,7 @@ async function removeCapture(id) {
  * changes, and it stays out of the prompt until the analyst turns it on.
  * A missing catalog is quiet: Ask CTS's books are optional on this Mac.
  */
-async function syncSiteCard(page) {
-  const captures = await loadCaptures();
-  const rest = captures.filter((capture) => capture.id !== SITE_CARD_ID);
+async function syncSiteCard(page, seq) {
   const text = [page?.title, page?.body].filter(Boolean).join('\n').trim();
   let card = null;
   if (text) {
@@ -392,6 +389,10 @@ async function syncSiteCard(page) {
       card = null;
     }
   }
+  // A slow catalog lookup must not undo a capture edit or replace a newer page's card.
+  const captures = await loadCaptures();
+  if (seq !== refreshSeq) return;
+  const rest = captures.filter((capture) => capture.id !== SITE_CARD_ID);
   if (!card) {
     if (rest.length !== captures.length) await saveCaptures(rest);
     return;
@@ -472,7 +473,7 @@ function showAnswer(raw, { streaming = false, note = null } = {}) {
     el.placeholder.classList.toggle('busy', isAsking(answer));
     el.placeholderText.textContent = isAsking(answer)
       ? 'Asking TerrierChat in a background tab…'
-      : 'Pick an action above. The answer stays beside this page.';
+      : 'Choose an action above or type a question below.';
     el.answerFoot.hidden = true;
     el.dismiss.hidden = true;
     el.post.hidden = true;
@@ -490,8 +491,8 @@ function showAnswer(raw, { streaming = false, note = null } = {}) {
     noteSource = '';
   }
   if (streaming && nearBottom) body.scrollTop = body.scrollHeight;
-  el.answerFoot.hidden = streaming;
-  el.dismiss.hidden = streaming;
+  el.answerFoot.hidden = streaming || isAsking(answer);
+  el.dismiss.hidden = streaming || isAsking(answer) || answer.phase === 'posting';
   syncPostButton();
 }
 
@@ -505,6 +506,7 @@ function renderNote(spec, saved) {
   answer.note = typeof saved === 'string' ? saved : split.note;
   noteSource = split.source;
   const posted = answer.phase === 'posted';
+  const locked = posted || answer.phase === 'posting';
 
   const card = document.createElement('section');
   card.className = 'note-card';
@@ -512,22 +514,23 @@ function renderNote(spec, saved) {
   head.className = 'note-head';
   const kicker = document.createElement('span');
   kicker.className = 'kicker';
-  kicker.textContent = spec.clientVisible ? 'Emails the client' : 'Goes on the ticket';
+  kicker.textContent = spec.clientVisible ? 'Client email' : 'Internal work note';
   const hint = document.createElement('span');
   hint.className = 'note-hint';
-  hint.textContent = posted ? 'Posted' : 'Exactly as shown. Click to edit.';
+  hint.textContent = posted ? 'Posted' : locked ? 'Posting…' : 'Click to edit before posting.';
   head.append(kicker, hint);
 
   const text = document.createElement('div');
   text.className = 'note-text';
   text.setAttribute('role', 'textbox');
+  text.setAttribute('aria-readonly', String(locked));
   text.setAttribute('aria-multiline', 'true');
   text.setAttribute('aria-label', spec.clientVisible ? 'Reply to post' : 'Work note to post');
-  text.contentEditable = posted ? 'false' : 'plaintext-only';
+  text.contentEditable = locked ? 'false' : 'plaintext-only';
   text.spellcheck = true;
   text.textContent = answer.note;
   text.addEventListener('input', () => {
-    answer.note = text.innerText.replace(/\u00a0/g, ' ');
+    answer.note = text.innerText;
     answer.armed = false;
     syncPostButton();
   });
@@ -537,7 +540,7 @@ function renderNote(spec, saved) {
   if (noteSource === 'cleaned' && !posted) {
     const check = document.createElement('p');
     check.className = 'note-check';
-    check.textContent = 'TerrierChat did not mark the note, so the companion took out what looked like comments to you. Check it before posting.';
+    check.textContent = 'Companion removed what looked like comments meant for you. Review the draft before posting.';
     card.append(check);
   }
 
@@ -546,7 +549,7 @@ function renderNote(spec, saved) {
     const aside = document.createElement('details');
     aside.className = 'note-aside';
     const summary = document.createElement('summary');
-    summary.textContent = 'From TerrierChat, not posted';
+    summary.textContent = 'Comments for you only (not posted)';
     const body = document.createElement('div');
     body.className = 'note-aside-body';
     body.innerHTML = renderMarkdown(split.aside);
@@ -557,14 +560,19 @@ function renderNote(spec, saved) {
 }
 
 async function saveNoteEdit() {
-  const url = shownURL || currentPage?.url || '';
+  const { url, note, phase } = answer;
+  if (phase !== 'answered') return;
+  const raw = answerRaw;
   const saved = url ? (await loadAnswers())[url] : null;
-  if (!saved?.text || saved.text !== answerRaw) return;
-  await rememberAnswer(url, { ...saved, note: answer.note });
+  if (!saved?.text || saved.posted || saved.text !== raw) return;
+  await rememberAnswer(url, { ...saved, note });
 }
 
 function syncPostButton() {
   const spec = journalForAction(answer.actionId);
+  el.copy.title = spec ? 'Copy draft text' : 'Copy answer';
+  el.copy.setAttribute('aria-label', el.copy.title);
+  el.copy.disabled = Boolean(spec && !answer.note.trim());
   if (!spec || !answerRaw.trim() || isAsking(answer)) {
     el.post.hidden = true;
     return;
@@ -605,8 +613,9 @@ async function rememberAnswer(url, entry) {
   await chrome.storage.session.set({ [ANSWERS_KEY]: Object.fromEntries(kept) });
 }
 
-async function restoreAnswer(url) {
+async function restoreAnswer(url, seq) {
   const saved = url ? (await loadAnswers())[url] : null;
+  if (seq !== refreshSeq || isAsking(answer)) return;
   if (!saved?.text) {
     clearAnswer();
     return;
@@ -681,7 +690,7 @@ async function renderAgents(selectedId) {
     el.agentList.append(agentRow({
       id: '',
       name: 'No agent',
-      description: 'Whatever model TerrierChat is set to.',
+      description: 'Use the current TerrierChat model.',
       selected: !selectedAgent,
     }));
   }
@@ -712,7 +721,7 @@ async function chooseAgent(id) {
   await setSettings({ agentId: id });
   await renderAgents(id);
   showMenu(false);
-  say(selectedAgent ? `Asking ${selectedAgent.name}.` : 'Using no agent.', 'ok');
+  say(selectedAgent ? `Selected ${selectedAgent.name}.` : 'Using the current TerrierChat model.', 'ok');
 }
 
 async function refreshSession() {
@@ -726,10 +735,10 @@ async function refreshSession() {
   el.sessionBadge.dataset.state = signedIn ? 'in' : known ? 'out' : 'unknown';
   el.sessionText.textContent = signedIn ? 'Signed in' : known ? 'Signed out' : 'Not checked';
   el.sessionDetail.textContent = signedIn
-    ? `${instance.label} is signed in. Sign in again if asking says otherwise.`
+    ? `You’re signed in to ${instance.label}.`
     : known
       ? `${instance.label} is signed out. Sign in, then ask again.`
-      : `No ${instance.label} tab is open, so the session could not be checked.`;
+      : `Open ${instance.label} in a tab to check your sign-in status.`;
 }
 
 function showGear(open) {
@@ -784,7 +793,6 @@ function onInstanceKey(event) {
 // ----------------------------------------------------------------- active tab
 
 function scheduleRefresh() {
-  if (holdRefresh) return;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => void refreshPage(), 120);
 }
@@ -801,15 +809,20 @@ async function refreshPage() {
   if (seq !== refreshSeq) return;
 
   const nextURL = info?.page?.url || info?.tab?.url || '';
-  if (nextURL && shownURL !== nextURL && !isAsking(answer)) await restoreAnswer(nextURL);
-  if (nextURL) shownURL = nextURL;
+  if (shownURL !== nextURL && !isAsking(answer)) {
+    say('');
+    await restoreAnswer(nextURL, seq);
+  }
+  if (seq !== refreshSeq) return;
+  shownURL = nextURL;
 
   renderCard(info);
   if (info?.ok) await syncSelection(info.page);
   else await syncSelection(null);
-  await syncSiteCard(info?.ok ? info.page : null);
+  await syncSiteCard(info?.ok ? info.page : null, seq);
+  if (seq !== refreshSeq) return;
   await refreshCapsules();
-  renderActions();
+  return seq === refreshSeq ? info : null;
 }
 
 // ----------------------------------------------------------------------- ask
@@ -830,21 +843,30 @@ async function buildCaptures(followUp) {
     }));
   }
   list.push(...(await enabledExtras()));
-  if (followUp && answerRaw.trim()) {
+  const previous = journalForAction(answer.actionId) ? answer.note : answerRaw;
+  if (followUp && previous.trim()) {
     list.push(makeCapture({
       source: 'answer',
       title: 'Previous answer',
-      body: answerRaw.slice(0, 20000),
+      body: previous.slice(0, 20000),
     }));
   }
   return list;
 }
 
 async function runAsk(instruction, { followUp = false, label = 'Answer', actionId = '' } = {}) {
+  if (isAsking(answer)) return false;
+  const page = currentPage;
+  const askedURL = page?.url || shownURL;
   const text = String(instruction || '').trim();
   const captures = await buildCaptures(followUp);
+  if (picking) await stopPick(false);
+  if (page !== currentPage || askedURL !== shownURL) {
+    say('The page changed. Review the context and ask again.', 'error');
+    return false;
+  }
   if (!text && !captures.length) {
-    say('Allow the page, or add some text, first.', 'error');
+    say('Allow access to the site or add text first.', 'error');
     return false;
   }
 
@@ -854,9 +876,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
   const postSpec = journalForAction(keepAction);
   const asked = postSpec ? `${text}\n${postingInstruction(postSpec)}` : text;
   const keepTicket = followUp ? (answer.ticket || currentPage?.ticket?.number || '') : (currentPage?.ticket?.number || '');
-  if (picking) await stopPick(false);
   const askId = newAskId();
-  const askedURL = currentPage?.url || shownURL;
   // The action and ticket are set once an answer lands; until then nothing is postable.
   if (!moveTo('asking', { askId, url: askedURL, ticket: '', actionId: '', note: '' })) return false;
   renderActions();
@@ -873,6 +893,7 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
   const thisAsk = { id: askId, tracker, stopped: false };
   currentAsk = thisAsk;
   let answered = false;
+  let saved = false;
 
   try {
     // The direct reply is one of several ways the answer can come back. If the
@@ -897,7 +918,6 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
         return false;
       }
       say(message, 'error');
-      if (!answerRaw) showAnswer(message);
       if (result?.reason === 'signed-out') showGear(true);
       return false;
     }
@@ -905,16 +925,20 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
       // Still asking until `finally`: the post button waits for the answer to settle.
       answered = true;
       Object.assign(answer, { actionId: keepAction || '', ticket: keepTicket });
-      showAnswer(result.text);
-      say('Answer received.', 'ok');
-      await rememberAnswer(askedURL, {
-        text: result.text,
-        label: label || 'Answer',
-        agent: agentLabel,
-        actionId: answer.actionId,
-        ticketNumber: answer.ticket,
-      });
-      syncPostButton();
+      answerRaw = result.text;
+      try {
+        await rememberAnswer(askedURL, {
+          text: result.text,
+          label: label || 'Answer',
+          agent: agentLabel,
+          actionId: answer.actionId,
+          ticketNumber: answer.ticket,
+        });
+        saved = Boolean(askedURL);
+        say('Answer received.', 'ok');
+      } catch {
+        say('Couldn’t save this answer. Open the TerrierChat tab to keep a copy.', 'error');
+      }
     } else {
       showAnswer(answerRaw || '');
       say('TerrierChat returned no text.', 'error');
@@ -924,7 +948,6 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
     if (answerRaw) say('The connection dropped. The text above is what arrived.', 'error');
     else {
       say(String(error), 'error');
-      showAnswer(String(error));
     }
     return false;
   } finally {
@@ -933,8 +956,13 @@ async function runAsk(instruction, { followUp = false, label = 'Answer', actionI
     if (answer.askId === askId && isAsking(answer)) moveTo(answered ? 'answered' : 'error');
     el.spinner.hidden = true;
     el.stop.hidden = true;
-    if (answerRaw) showAnswer(answerRaw, { note: journalForAction(answer.actionId) && answer.note ? answer.note : null });
-    else showAnswer('');
+    if (askedURL !== shownURL) {
+      clearAnswer();
+      await restoreAnswer(shownURL, refreshSeq);
+      if (saved) say('Answer saved. Return to the original page to read it.', 'ok');
+    } else {
+      showAnswer(answerRaw);
+    }
     renderActions();
     // An ask queued while this one ran waited its turn. Pick it up now.
     setTimeout(() => void consumePending(), 50);
@@ -958,18 +986,25 @@ async function consumePending() {
     if ((pendingAsk.tabId != null || pendingAsk.windowId != null) && !isMine(DOCKED ? { tabId: target.tabId } : target)) return;
     if (isAsking(answer)) return;
     await chrome.storage.session.remove('pendingAsk');
-    holdRefresh += 1;
-    try {
-      await refreshPage();
-      if (pendingAsk.selection) await forceSelection(pendingAsk.selection, pendingAsk.url);
-      await refreshCapsules();
-      const chosen = primaryAction(currentPage, catalog);
-      const instruction = String(pendingAsk.instruction || '').trim() || chosen.prompt;
-      const label = pendingAsk.label || chosen.label;
-      await runAsk(instruction, { followUp: false, label });
-    } finally {
-      holdRefresh -= 1;
+    clearTimeout(refreshTimer);
+    const info = await refreshPage();
+    if (!info || (pendingAsk.tabId != null && pendingAsk.tabId !== info.tab?.id)
+        || (pendingAsk.tabURL && pendingAsk.tabURL !== info.tab?.url)
+        || (pendingAsk.url && pendingAsk.url !== info.page?.url)) {
+      say('The active page changed. Return to the original page and ask again.', 'error');
+      return;
     }
+    const seq = refreshSeq;
+    if (pendingAsk.selection) await forceSelection(pendingAsk.selection, pendingAsk.url);
+    await refreshCapsules();
+    if (seq !== refreshSeq) {
+      say('The page changed. Review the context and ask again.', 'error');
+      return;
+    }
+    const chosen = primaryAction(currentPage, catalog);
+    const instruction = String(pendingAsk.instruction || '').trim();
+    const label = pendingAsk.label || chosen.label;
+    await runAsk(instruction || chosen.prompt, { label, actionId: instruction ? '' : chosen.id });
   })().finally(() => {
     consumeLock = null;
   });
@@ -999,7 +1034,8 @@ el.signIn.addEventListener('click', async () => {
 el.agentChip.addEventListener('click', () => showMenu(el.menu.hidden));
 
 el.prod.addEventListener('click', async () => {
-  await setSettings({ instance: 'prod' });
+  if (currentInstance === 'prod') return;
+  await setSettings({ instance: 'prod', agentId: null });
   applyInstance('prod');
   await renderAgents();
   say('Using TerrierChat.');
@@ -1007,7 +1043,8 @@ el.prod.addEventListener('click', async () => {
 el.prod.addEventListener('keydown', onInstanceKey);
 el.test.addEventListener('keydown', onInstanceKey);
 el.test.addEventListener('click', async () => {
-  await setSettings({ instance: 'test' });
+  if (currentInstance === 'test') return;
+  await setSettings({ instance: 'test', agentId: null });
   applyInstance('test');
   await renderAgents();
   say('Using TerrierChat Test.');
@@ -1034,7 +1071,7 @@ el.agentSync.addEventListener('click', async () => {
           : 'Your TerrierChat account has no agents yet.', 'ok');
       } else {
         say(result.discoveredCount
-          ? `Found ${result.discoveredCount} agent${result.discoveredCount === 1 ? '' : 's'} on the open page. The account list did not answer.`
+          ? `The account list was unavailable. Found ${result.discoveredCount} agent${result.discoveredCount === 1 ? '' : 's'} on the open page.`
           : describe('agents-api'), result.discoveredCount ? 'ok' : 'error');
       }
     } else {
@@ -1055,15 +1092,18 @@ el.agentAdd.addEventListener('click', () => {
 });
 el.agentCancel.addEventListener('click', () => {
   el.agentForm.hidden = true;
+  el.agentAdd.setAttribute('aria-expanded', 'false');
+  el.agentAdd.focus();
 });
 el.agentForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const id = parseAgentId(el.agentLink.value);
+  const instance = INSTANCES[currentInstance];
+  const id = parseAgentId(el.agentLink.value, instance.origin);
   if (!id) {
-    say('That link has no agent_id.', 'error');
+    say(`Paste an agent link from ${instance.label} (${instance.short}) or switch environments.`, 'error');
     return;
   }
-  await addAgent({ id, name: el.agentName.value, origin: INSTANCES[currentInstance].origin });
+  await addAgent({ id, name: el.agentName.value, origin: instance.origin });
   el.agentLink.value = '';
   el.agentName.value = '';
   await chooseAgent(id);
@@ -1113,13 +1153,15 @@ el.clipboard.addEventListener('click', async () => {
 
 el.form.addEventListener('submit', (event) => {
   event.preventDefault();
-  const instruction = el.instruction.value.trim();
+  const submitted = el.instruction.value;
+  const instruction = submitted.trim();
   if (!instruction) {
     say('Write a question, or use one of the actions above.', 'error');
     return;
   }
-  void runAsk(instruction, { followUp: Boolean(answerRaw), label: 'Ask', actionId: answer.actionId }).then((ok) => {
-    if (ok) el.instruction.value = '';
+  const followUp = Boolean(answerRaw) && ['answered', 'posted'].includes(answer.phase);
+  void runAsk(instruction, { followUp, label: 'Answer' }).then((ok) => {
+    if (ok && el.instruction.value === submitted) el.instruction.value = '';
   });
 });
 
@@ -1148,7 +1190,7 @@ async function postCurrentAnswer() {
     answer.armedAt = Date.now();
     syncPostButton();
     const who = currentPage?.ticket?.caller || 'the client';
-    say(`This emails ${who} on ${prepared.expectNumber}. The form reloads, so unsaved edits there are lost. Click Email the client to send it.`, 'error');
+    say(`Email ${who} on ${prepared.expectNumber}? Unsaved form edits will be lost. Select “Email the client” to send or press Esc to cancel.`, 'error');
     return;
   }
   if (spec.clientVisible && Date.now() - answer.armedAt < 600) return;
@@ -1156,7 +1198,7 @@ async function postCurrentAnswer() {
   // The answer being posted. If the panel moves on (another page, a new ask), the result is not applied to that one.
   const mine = answer;
   const shown = { text: answerRaw, label: el.answerLabel.textContent, agent: el.responseAgent.hidden ? '' : el.responseAgent.textContent };
-  syncPostButton();
+  showAnswer(answerRaw, { note: prepared.text });
   say(spec.clientVisible
     ? `Emailing ${currentPage?.ticket?.caller || 'the client'} on ${prepared.expectNumber}…`
     : `Posting the work note on ${prepared.expectNumber}…`);
@@ -1166,15 +1208,17 @@ async function postCurrentAnswer() {
       type: 'TG_POST_JOURNAL',
       payload: { field: prepared.field, text: prepared.text, expectNumber: prepared.expectNumber },
     });
-  } catch (error) {
-    if (answer === mine) moveTo('answered');
-    syncPostButton();
-    say(String(error), 'error');
+  } catch {
+    if (answer !== mine) return;
+    moveTo('answered');
+    showAnswer(answerRaw, { note: prepared.text });
+    say(describe('post-failed'), 'error');
     return;
   }
   if (!result?.ok) {
-    if (answer === mine) moveTo('answered');
-    syncPostButton();
+    if (answer !== mine) return;
+    moveTo('answered');
+    showAnswer(answerRaw, { note: prepared.text });
     if (result?.reason === 'wrong-ticket') {
       say(`This draft is for ${prepared.expectNumber}. The form is ${result.number || 'a different ticket'}.`, 'error');
       return;
@@ -1182,15 +1226,19 @@ async function postCurrentAnswer() {
     say(describe(result?.reason), 'error');
     return;
   }
-  if (answer === mine && moveTo('posted')) showAnswer(answerRaw, { note: answer.note });
-  const where = spec.clientVisible ? 'Reply posted. ServiceNow emails the client.' : 'Work note posted.';
-  const check = result.confirmed === false ? ' Check the activity stream after the reload.' : '';
-  say(`${where} ${result.number || prepared.expectNumber} is reloading.${check}`, 'ok');
+  if (answer === mine && moveTo('posted')) {
+    showAnswer(answerRaw, { note: prepared.text });
+    const where = spec.clientVisible ? 'Reply posted. ServiceNow emails the client.' : 'Work note posted.';
+    const check = result.confirmed === false ? ' Check the activity stream after the reload.' : '';
+    say(`${where} ${result.number || prepared.expectNumber} is reloading.${check}`, 'ok');
+  } else if (answer.url === postURL) {
+    return;
+  }
   await rememberAnswer(postURL, {
     ...shown,
     actionId: mine.actionId,
     ticketNumber: mine.ticket || result.number || prepared.expectNumber,
-    note: mine.note,
+    note: prepared.text,
     posted: true,
   });
 }
@@ -1199,7 +1247,8 @@ el.copy.addEventListener('click', async () => {
   answer.armed = false;
   syncPostButton();
   if (!answerRaw) return;
-  const isNote = Boolean(journalForAction(answer.actionId) && answer.note.trim());
+  const isNote = Boolean(journalForAction(answer.actionId));
+  if (isNote && !answer.note.trim()) return;
   try {
     await navigator.clipboard.writeText(isNote ? answer.note : answerRaw);
   } catch {
@@ -1207,7 +1256,7 @@ el.copy.addEventListener('click', async () => {
     return;
   }
   el.copy.querySelector('use')?.setAttribute('href', '#i-check');
-  say(isNote ? 'Note copied, without TerrierChat\'s comments.' : 'Answer copied.', 'ok');
+  say(isNote ? 'Draft text copied.' : 'Answer copied.', 'ok');
   setTimeout(() => el.copy.querySelector('use')?.setAttribute('href', '#i-copy'), 1600);
 });
 
@@ -1272,13 +1321,11 @@ el.dismiss.addEventListener('click', () => {
 });
 
 el.stop.addEventListener('click', async () => {
-  if (currentAsk) currentAsk.stopped = true;
+  if (!currentAsk) return;
+  currentAsk.stopped = true;
   // Free the panel now, even if the worker never answers the stop.
-  currentAsk?.tracker.stop();
-  await ask({ type: 'TG_STOP_GENERATION', payload: { askId: currentAsk?.id || null } }).catch(() => {});
-  el.spinner.hidden = true;
-  el.stop.hidden = true;
-  say('Stopped.');
+  currentAsk.tracker.stop();
+  await ask({ type: 'TG_STOP_GENERATION', payload: { askId: currentAsk.id } }).catch(() => {});
 });
 
 document.addEventListener('keydown', (event) => {
@@ -1311,7 +1358,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 function setPicking(on) {
   picking = on;
-  el.pick.title = on ? 'Cancel picking (Esc)' : 'Pick an element on the page';
+  el.pick.title = on ? 'Cancel selection (Esc)' : 'Select text from a page element';
   el.pick.setAttribute('aria-label', el.pick.title);
   el.pick.setAttribute('aria-pressed', String(on));
   el.pickHint.hidden = !on;
@@ -1334,7 +1381,7 @@ async function togglePick() {
     return;
   }
   setPicking(true);
-  say('Click an element on the page. Esc cancels.');
+  say('');
 }
 
 async function addPicked(payload) {
@@ -1402,7 +1449,7 @@ chrome.storage.session.onChanged.addListener((changes) => {
   if (changes.pendingAsk?.newValue) void consumePending();
   const live = changes.liveAnswer?.newValue;
   // Streamed text belongs to one ask. Another window's answer is never shown here.
-  if (isAsking(answer) && currentAsk && live?.text && forAsk(live, currentAsk.id)) {
+  if (isAsking(answer) && currentAsk && !currentAsk.tracker.done && live?.text && forAsk(live, currentAsk.id)) {
     if (answer.phase === 'asking') moveTo('streaming');
     currentAsk.tracker.text(live.text);
     queueStream(live.text);

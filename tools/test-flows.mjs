@@ -259,6 +259,11 @@ const shown = 'Note\nHere is what was done:\nReset the password and confirmed si
 check('post request does not re-split an already shown note', postRequest({ field: 'work_notes', text: shown, expectNumber: 'INC001' }).text === shown);
 const ruled = 'Step one: rebooted.\n---\nStep two: reimaged the drive and restored the profile.';
 check('post request keeps every block around a separator', postRequest({ field: 'work_notes', text: ruled, expectNumber: 'INC001' }).text.includes('Step one: rebooted.'));
+const edited = '  # Literal heading\n`hostname` **literal** [label](https://example.org)\n  ';
+for (const field of ['comments', 'work_notes']) {
+  const prepared = postRequest({ field, text: edited, expectNumber: 'INC001' });
+  check(`${field} preserves edits through panel and worker validation`, postRequest(prepared).text === edited);
+}
 check('post request refuses any other field', postRequest({ field: 'state', text: 'no', expectNumber: 'INC001' }).reason === 'unknown-message');
 
 const chosen = choosePostResult([

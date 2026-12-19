@@ -169,6 +169,7 @@ const send = (message) => new Promise((resolve) => {
 
 // ---------------------------------------------------------- reading the page
 const one = await send({ type: 'TG_READ_ACTIVE_TAB', scope: { windowId: 1 } });
+check('the panel can match a queued question to the tab it read', one?.tab?.id === 11);
 check('window 1 reads its own page while window 2 is focused', one?.page?.url === 'https://one.example/ticket');
 const two = await send({ type: 'TG_READ_ACTIVE_TAB', scope: { windowId: 2 } });
 check('window 2 reads its own page', two?.page?.url === 'https://two.example/page');
@@ -209,10 +210,14 @@ check('each window\'s badge counts its own context', badge(11) === '2' && badge(
 
 // ------------------------------------------------------------------- asking
 calls.askOrder.length = 0;
-const asks = await Promise.all([
+const pending = Promise.all([
   send({ type: 'TG_ASK', scope: { windowId: 1 }, payload: { instruction: 'One?', captures: [], askId: 'ask-one' } }),
   send({ type: 'TG_ASK', scope: { windowId: 2 }, payload: { instruction: 'Two?', captures: [], askId: 'ask-two' } }),
 ]);
+await chrome.storage.sync.set({ instance: 'test' });
+const asks = await pending;
+check('switching to Test after submission does not reroute either question', asks.every((item) => item.instance === 'prod'));
+await chrome.storage.sync.set({ instance: 'prod' });
 check('each window gets its own answer', asks[0]?.text === 'answer for ask-one' && asks[1]?.text === 'answer for ask-two');
 check('the second question waits for the first in the TerrierChat tab',
   calls.askOrder.join(',') === 'start ask-one,end ask-one,start ask-two,end ask-two');
@@ -251,6 +256,7 @@ await opensNow('Ask TerrierChat about the selection (context menu)', () => liste
 await opensNow('the capture-page shortcut', () => listeners.commands[0]('capture-page', tabs[2]));
 await opensNow('the send-capture shortcut', () => listeners.commands[0]('send-capture', tabs[2]));
 check('a shortcut-queued ask still names its window', session.data.pendingAsk?.windowId === 2);
+check('a queued ask remembers its original page', session.data.pendingAsk?.tabURL === tabs[2].url);
 check('a queued ask carries when it was queued', Number.isFinite(session.data.pendingAsk?.at));
 // The omnibox event carries no tab: the worker opens in the last focused window it knows.
 await opensNow('the omnibox keyword', () => listeners.omniEntered[0]('What is this page?'));

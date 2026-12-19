@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const { parseAgentId, chatURL, shortLabel, promptURL, MAX_PROMPT_URL, mergeDiscoveredAgents, agentsFor, searchAgents, loadAgents } = await import(
+const { parseAgentId, chatURL, shortLabel, promptURL, MAX_PROMPT_URL, mergeDiscoveredAgents, agentsFor, searchAgents, loadAgents, addAgent, removeAgent } = await import(
   pathToFileURL(join(ROOT, 'lib/agents.js')).href
 );
 
@@ -96,6 +96,18 @@ await mergeDiscoveredAgents([{ id: 'agent_bare', name: 'Printer Helper' }], ORIG
 const bare = (await loadAgents()).find((a) => a.id === 'agent_bare');
 check('a page-scan placeholder name is replaced by the real one', bare?.name === 'Printer Helper');
 check('a discovered agent remembers its instance', bare?.origin === ORIGIN);
+
+const PROD = 'https://terriergpt.bu.edu';
+check('a Test link cannot be saved in Prod', parseAgentId(chatURL(ORIGIN, ID), PROD) === null);
+check('matching links and bare ids still work', parseAgentId(chatURL(ORIGIN, ID), ORIGIN) === ID && parseAgentId(ID, PROD) === ID);
+await addAgent({ id: ID, name: 'Prod helper', origin: PROD });
+await addAgent({ id: ID, origin: PROD });
+await mergeDiscoveredAgents([{ id: ID, name: 'Test helper' }, { id: ID, name: 'Duplicate' }], ORIGIN);
+const helpers = (await loadAgents()).filter((agent) => agent.id === ID);
+check('identical ids on different instances keep independent names',
+  helpers.length === 2 && agentsFor(helpers, PROD)[0]?.name === 'Prod helper' && agentsFor(helpers, ORIGIN)[0]?.name === 'Test helper');
+await removeAgent(ID, ORIGIN);
+check('removing the Test agent leaves the Prod agent', (await loadAgents()).filter((agent) => agent.id === ID).map((agent) => agent.origin).join() === PROD);
 
 const scoped = agentsFor([
   { id: 'agent_a', origin: ORIGIN },

@@ -187,6 +187,7 @@ async function capture(tab, { mode }) {
 
 async function readKnownTab(tab) {
   const tabInfo = {
+    id: tab?.id ?? null,
     title: tab?.title || '',
     url: tab?.url || '',
     host: '',
@@ -361,8 +362,7 @@ async function storeAskResult(askId, result) {
   } catch {}
 }
 
-async function askToTerrier({ instruction, captures, askId = null }, scope = null) {
-  const settings = await getSettings();
+async function askToTerrier({ instruction, captures, askId = null }, scope, settings) {
   const instance = INSTANCES[settings.instance];
   const text = compose(instruction, captures ?? (await loadCaptures()));
   if (!text.trim()) return { ok: false, reason: 'empty-prompt' };
@@ -418,6 +418,8 @@ const cancelledAsks = new Set();
 
 function queueAskInWorker(payload, scope) {
   const askId = payload?.askId || null;
+  // A switch to Test or a different agent while waiting must not reroute this question.
+  const settings = getSettings().catch(() => null);
   const waiting = setInterval(() => void markAlive(askId, 'queued'), 20_000);
   void markAlive(askId, 'queued');
   if (askId) queuedAsks.add(askId);
@@ -427,7 +429,9 @@ function queueAskInWorker(payload, scope) {
     if (askId && cancelledAsks.delete(askId)) return { ok: false, reason: 'generation-stopped' };
     runningAskId = askId;
     try {
-      return await askToTerrier(payload, scope);
+      const destination = await settings;
+      if (!destination) return { ok: false, reason: 'exception' };
+      return await askToTerrier(payload, scope, destination);
     } finally {
       runningAskId = null;
     }
@@ -564,9 +568,7 @@ function startOpenPanel(tab) {
 /** The toast for a panel that did not open: the real reason, not "cannot read this page". */
 function panelFailure(error) {
   const detail = String(error?.message || error || '').trim();
-  const known = describe(detail);
-  if (known !== describe('unknown-message')) return known;
-  return `The TerrierChat panel did not open${detail ? ` (${detail})` : ''}. Click the TerrierChat toolbar button to open it.`;
+  return describe(detail, 'The panel didn’t open. Click the TerrierChat button in your browser toolbar.');
 }
 
 /** Opens, closes, or toggles the in-page panel on a tab. Safari only. */
@@ -602,6 +604,7 @@ async function queueAsk(tab, instruction, extra = {}, opening = startOpenPanel(t
       instruction: instruction ?? '',
       selection: extra.selection || '',
       url: extra.url || '',
+      tabURL: tab?.url || '',
       label: extra.label || '',
       // Only the panel for this tab answers: its window's side panel in Chrome,
       // its own dock in Safari.

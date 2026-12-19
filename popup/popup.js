@@ -10,10 +10,12 @@ import { describe } from '../lib/messages.js';
 const $ = (id) => document.getElementById(id);
 let page = null;
 let mode = 'page';
+let sending = false;
+const sentModes = new Set();
 
 const APP_REASONS = {
   'bridge-missing': 'Open TerrierChat once, then try again.',
-  'bridge-failed': 'TerrierChat did not answer. Open it and try again.',
+  'bridge-failed': 'TerrierChat didn’t respond. Open the app and try again.',
 };
 
 function reason(code) {
@@ -50,11 +52,18 @@ function render() {
   $('kind').className = `badge ${mode === 'selection' ? 'tint-violet' : ticket ? 'tint-scarlet' : 'tint-azure'}`;
   $('title').textContent = page?.title || 'This page';
   $('host').textContent = page?.host || '';
-  $('size').textContent = body ? `${body.length.toLocaleString()} characters` : '';
+  const shortened = mode === 'page' && page?.truncated;
+  $('size').textContent = body ? `${body.length.toLocaleString()} characters${shortened ? ' · Truncated' : ''}` : '';
   for (const button of document.querySelectorAll('#modes button')) {
     button.setAttribute('aria-checked', String(button.dataset.mode === mode));
+    button.disabled = sending;
   }
-  $('send').disabled = !body;
+  const sent = sentModes.has(mode);
+  $('send').disabled = sending || sent || !body;
+  $('send').classList.toggle('done', sent);
+  $('send-label').textContent = sending ? 'Sending…' : sent ? 'Sent' : 'Send to TerrierChat';
+  $('open-app').hidden = !sent;
+  setStatus(sent ? 'Added to the context tray in TerrierChat.' : '');
 }
 
 async function load() {
@@ -67,30 +76,25 @@ async function load() {
   }
   page = read.page;
   $('modes').hidden = !page.selection;
-  if (page.selection && page.kind !== 'ticket') mode = 'selection';
+  if (page.selection && (page.kind !== 'ticket' || !page.body)) mode = 'selection';
   render();
 }
 
 async function send() {
-  $('send').disabled = true;
-  $('send-label').textContent = 'Sending…';
-  setStatus('');
+  if (sending || sentModes.has(mode) || !page) return;
+  sending = true;
+  render();
   const reply = await request({ type: 'TG_SEND_TO_APP', payload: { mode } });
-  if (reply?.ok) {
-    $('send').classList.add('done');
-    $('send-label').textContent = 'Sent';
-    setStatus('It is in TerrierChat’s context tray.');
-    $('open-app').hidden = false;
-    return;
-  }
-  $('send').disabled = false;
-  $('send-label').textContent = 'Send to TerrierChat';
-  setStatus(failure(reply, 'unknown-message'), 'error');
+  sending = false;
+  if (reply?.ok) sentModes.add(mode);
+  render();
+  if (!reply?.ok) setStatus(failure(reply, 'unknown-message'), 'error');
 }
 
 $('send').addEventListener('click', send);
 for (const button of document.querySelectorAll('#modes button')) {
   button.addEventListener('click', () => {
+    if (sending || mode === button.dataset.mode) return;
     mode = button.dataset.mode;
     render();
   });

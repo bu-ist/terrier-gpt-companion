@@ -119,15 +119,16 @@ try {
     const elements = {};
     const element = (id) => (elements[id] ??= {
       id, textContent: '', className: '', hidden: false, disabled: false, handlers: {},
-      classList: { add() {}, remove() {} },
+      classList: { toggle() {} },
       setAttribute() {},
       addEventListener(type, fn) { this.handlers[type] = fn; },
     });
+    const modes = ['page', 'selection'].map((mode) => Object.assign(element(mode), { dataset: { mode } }));
     const sandbox = {
       console, setTimeout, Promise,
       describe,
       window: { close() {} },
-      document: { getElementById: element, querySelectorAll: () => [] },
+      document: { getElementById: element, querySelectorAll: () => modes },
       chrome: { runtime: { sendMessage: () => Promise.reject(new Error('Could not establish connection. Receiving end does not exist.')) } },
     };
     vm.createContext(sandbox);
@@ -137,8 +138,10 @@ try {
     vm.runInContext(popup.replace(/^import .*$/m, ''), sandbox, { filename: 'popup.js' });
     await new Promise((r) => setTimeout(r, 20));
     check('a popup that cannot reach the worker says why on load', Boolean(element('status').textContent));
-    element('status').textContent = '';
-    element('send').disabled = false;
+    const read = { ok: true, page: { body: 'Page text', selection: 'text', truncated: true } };
+    sandbox.chrome.runtime.sendMessage = async () => read;
+    await sandbox.load();
+    sandbox.chrome.runtime.sendMessage = async () => { throw new Error('Could not establish connection.'); };
     await element('send').handlers.click?.();
     await new Promise((r) => setTimeout(r, 20));
     check('a failed send does not stay on "Sending…"', element('send-label').textContent !== 'Sending…' && element('send').disabled === false);
@@ -147,6 +150,27 @@ try {
     await new Promise((r) => setTimeout(r, 20));
     process.off('unhandledRejection', onUnhandled);
     check('no popup action leaves a rejection unhandled', unhandled === 0);
+
+    let finish;
+    const sent = [];
+    sandbox.chrome.runtime.sendMessage = ({ payload }) => new Promise((resolve) => {
+      sent.push(payload.mode);
+      finish = resolve;
+    });
+    const sending = element('send').handlers.click();
+    check('the mode is locked while sending', modes.every((button) => button.disabled));
+    element('page').handlers.click();
+    const duplicate = element('send').handlers.click();
+    check('a second tap cannot send again', sent.join() === 'selection');
+    finish({ ok: true });
+    await Promise.all([sending, duplicate]);
+    check('the sent selection stays disabled', element('send').disabled && element('send-label').textContent === 'Sent');
+    element('page').handlers.click();
+    check('the unsent page has a fresh Send button and no success message',
+      !element('send').disabled && element('send-label').textContent === 'Send to TerrierChat' && !element('status').textContent && element('open-app').hidden);
+    check('the popup identifies shortened page text', element('size').textContent.includes('Truncated'));
+    element('selection').handlers.click();
+    check('returning to the selection restores its success state', element('send').disabled && !element('open-app').hidden);
   }
   const html = readFileSync(join(OUT, 'popup/popup.html'), 'utf8');
   check('Open TerrierChat is a link the user taps', html.includes('href="terriergpt://capture"'));

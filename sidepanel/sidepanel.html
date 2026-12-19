@@ -62,13 +62,13 @@
 
     <div id="menu" class="sheet glass" hidden>
       <div class="sheet-head">
-        <p class="kicker">Agent</p>
+        <p class="kicker">Agents</p>
         <span id="agent-count" class="sheet-count"></span>
         <span class="spacer"></span>
         <button id="agent-sync" class="glass round small tint-azure" type="button" title="Sync agents from TerrierChat" aria-label="Sync agents from TerrierChat">
           <svg aria-hidden="true"><use href="#i-sync" /></svg>
         </button>
-        <button id="agent-add" class="glass round small tint-violet" type="button" title="Add an agent from its link" aria-label="Add an agent from its link" aria-expanded="false">
+        <button id="agent-add" class="glass round small tint-violet" type="button" title="Add an agent by link" aria-label="Add an agent by link" aria-controls="agent-form" aria-expanded="false">
           <svg aria-hidden="true"><use href="#i-plus" /></svg>
         </button>
       </div>
@@ -82,7 +82,7 @@
       <div id="agent-list" class="agent-list" role="listbox" aria-label="Agents"></div>
 
       <form id="agent-form" class="agent-form" hidden>
-        <p>In TerrierChat, open the agent and use Copy link, then paste it here.</p>
+        <p>Open the agent in TerrierChat, choose Copy link, then paste the link below.</p>
         <label class="sr-only" for="agent-link">Agent link</label>
         <input id="agent-link" type="text" class="field" placeholder="https://…/c/new?agent_id=…" />
         <label class="sr-only" for="agent-name">Name</label>
@@ -132,7 +132,7 @@
       <div id="context" class="context" hidden>
         <div class="context-head">
           <span class="kicker">Context</span>
-          <button id="clear" class="link-btn" type="button">Clear</button>
+          <button id="clear" class="link-btn" type="button">Clear context</button>
         </div>
         <div id="capsules" class="capsules"></div>
       </div>
@@ -143,17 +143,17 @@
           <span id="response-agent" class="agent-name" hidden></span>
           <span class="spacer"></span>
           <span id="response-spinner" class="working" role="img" aria-label="Working" hidden><i></i><i></i><i></i></span>
-          <button id="stop-generation" class="glass round small tint-scarlet" type="button" title="Stop" aria-label="Stop" hidden>
+          <button id="stop-generation" class="glass round small tint-scarlet" type="button" title="Stop generating" aria-label="Stop generating" hidden>
             <svg aria-hidden="true"><use href="#i-stop" /></svg>
           </button>
-          <button id="dismiss-response" class="round small ghost" type="button" title="Dismiss" aria-label="Dismiss" hidden>
+          <button id="dismiss-response" class="round small ghost" type="button" title="Clear answer" aria-label="Clear answer" hidden>
             <svg aria-hidden="true"><use href="#i-close" /></svg>
           </button>
         </div>
         <div id="response-body" class="answer-body">
           <div class="placeholder" id="placeholder">
             <svg aria-hidden="true"><use href="#i-sparkles" /></svg>
-            <p id="placeholder-text">Pick an action above. The answer stays beside this page.</p>
+            <p id="placeholder-text">Choose an action above or type a question below.</p>
           </div>
         </div>
         <div class="answer-foot" id="answer-foot" hidden>
@@ -183,10 +183,10 @@
 
     <footer class="foot">
       <form id="ask-form" class="ask glass">
-        <button id="pick" class="round small ghost" type="button" aria-pressed="false" title="Pick an element on the page" aria-label="Pick an element on the page">
+        <button id="pick" class="round small ghost" type="button" aria-pressed="false" title="Select text from a page element" aria-label="Select text from a page element">
           <svg aria-hidden="true"><use href="#i-scope" /></svg>
         </button>
-        <button id="clipboard" class="round small ghost" type="button" title="Add the clipboard as context" aria-label="Add the clipboard as context">
+        <button id="clipboard" class="round small ghost" type="button" title="Add clipboard text as context" aria-label="Add clipboard text as context">
           <svg aria-hidden="true"><use href="#i-clipboard" /></svg>
         </button>
         <label class="sr-only" for="instruction">Ask about this page</label>
@@ -195,7 +195,7 @@
           <svg aria-hidden="true"><use href="#i-up" /></svg>
         </button>
       </form>
-      <p id="pick-hint" class="pick-hint" hidden>Click an element on the page. Esc cancels.</p>
+      <p id="pick-hint" class="pick-hint" hidden>Click a block of text to add it. Press Esc to cancel.</p>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </footer>
 
